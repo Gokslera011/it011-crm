@@ -69,6 +69,7 @@ Svaki modul ipak mora biti jasno programski odvojen.
 ## Database
 
 - PostgreSQL
+- Prisma (ORM + versioned migracije) — zaključano, `DEC-01`
 
 ## Background processing
 
@@ -93,30 +94,59 @@ Predložena self-hosted opcija:
 
 - MinIO.
 
+## Reverse Proxy
+
+- Caddy — zaključano, `DEC-10`
+
+## Logging / Monitoring
+
+- Pino (structured JSON logging)
+- Prometheus
+- Grafana
+- Alertmanager
+- Uptime Kuma
+
+zaključano, `DEC-09`.
+
 ---
 
 # 4. Osnovna struktura sistema
+
+Aplikacija koristi **same-origin** model (`DEC-03`).
+
+Browser komunicira isključivo sa jednim origin-om; ne postoji zaseban `api.it011.com` origin.
 
 ```text
 Browser
    │
    ▼
-Reverse Proxy
+Caddy (Reverse Proxy, TLS)
    │
-   ▼
-Next.js Web App
-   │
-   ▼
-NestJS API
-   │
-   ├── PostgreSQL
-   ├── Redis / BullMQ
-   ├── Object Storage
-   ├── Microsoft Graph
-   └── Notification Services
+   ├── portal.it011.com/*        →  Next.js Web App
+   └── portal.it011.com/api/*    →  NestJS API
+                                       │
+                                       ├── PostgreSQL
+                                       ├── Redis / BullMQ
+                                       ├── Object Storage
+                                       ├── Microsoft Graph
+                                       └── Notification Services
 ```
 
-Background worker procesi ne moraju biti deo web request lifecycle-a.
+Next.js server-side kod može pozivati NestJS API i direktno kroz internu mrežu.
+
+## Runtime servisi
+
+```text
+web       Next.js
+api       NestJS — HTTP entrypoint      (main.http.ts)
+worker    NestJS — background entrypoint (main.worker.ts)
+```
+
+`api` i `worker` su **odvojeni runtime/container servisi**, ali dele isti codebase (`apps/api`) i isti Docker image (`DEC-02`).
+
+Ne pravi se zaseban `apps/worker` codebase.
+
+Background worker procesi nisu deo web request lifecycle-a.
 
 ---
 
@@ -190,6 +220,20 @@ Aplikacija vodi sopstveni profil radi:
 - queue članstva;
 - UI preferenci.
 
+## Session model
+
+Zaključano, `DEC-04`:
+
+- session identifikator je **opaque server-side session ID**;
+- prenosi se kroz **HttpOnly cookie**;
+- **PostgreSQL je source-of-truth** za sessions;
+- Redis se može koristiti isključivo kao cache, nikada kao source-of-truth;
+- session mora moći da se **odmah** revoke-uje pri offboarding-u ili deaktivaciji korisnika.
+
+Aplikacija ne koristi self-contained token kao jedini nosilac autorizacije, jer se takav token ne može trenutno opozvati.
+
+Lokalni profil ne čuva Microsoft password.
+
 ---
 
 # 7. Authorization
@@ -197,6 +241,8 @@ Aplikacija vodi sopstveni profil radi:
 Koristi se kombinacija:
 
 **RBAC + granular permissions**
+
+Canonical permission namespace definisan je u `03-ROLES-AND-PERMISSIONS.md` §14 (`DEC-15`).
 
 Primer:
 
@@ -206,19 +252,22 @@ Role: NOC Operator
 crm.company.view
 crm.contact.view
 crm.location.view
+crm.contract.view
 crm.service.view
-crm.contract.view_limited
 
 ticket.view
 ticket.create
 ticket.take
 ticket.update
-ticket.comment_internal
+ticket.internal_note
 ticket.reply_customer
 
-finance.view = false
-hr.view = false
+crm.contract.finance.view = false
+crm.service.finance.view  = false
+hr.view                   = false
 ```
+
+`crm.contract.view` daje uvid u ugovor bez finansijskih polja. Finansijska polja zahtevaju zasebnu `crm.contract.finance.view` odnosno `crm.service.finance.view` dozvolu.
 
 Pravo da korisnik vidi klijenta ne znači automatski i pravo da vidi finansijske podatke.
 
@@ -559,6 +608,14 @@ Sistem obrađuje:
 
 Originalni email metadata mora ostati povezan sa tiketom.
 
+## Ingestion model
+
+Primarni model preuzimanja poruka je **Graph Delta Polling** (`OQ-21`).
+
+Public webhook / Graph change notification se **ne koristi** kao primarna zavisnost, jer produkcioni portal nije javno dostupan sa Interneta (`08-SECURITY-AND-OPERATIONS.md` §4, `09-DEPLOYMENT-AND-ENVIRONMENTS.md` §7).
+
+Delta polling je odlazna (outbound) konekcija ka Microsoft Graph-u i ne zahteva javno dostupan inbound endpoint.
+
 ---
 
 # 22. Email Processing Pipeline
@@ -807,6 +864,14 @@ Custom Calendar:
 - special non-working dates;
 - timezone.
 
+## Timezone
+
+Default aplikacione timezone je **`Europe/Belgrade`** (`OQ-26`).
+
+SLA policy / calendar može imati sopstvenu eksplicitnu timezone vrednost, koja tada ima prednost.
+
+Browser timezone korisnika **nije** autoritet za SLA računanje.
+
 ---
 
 # 34. SLA Pause
@@ -949,6 +1014,14 @@ Koristiti:
 
 Ticket ID je business identifier i ne treba da bude primarni database ključ.
 
+## ORM i migracije
+
+ORM je **Prisma** (`DEC-01`).
+
+Sve schema promene idu kroz Prisma versioned migracije.
+
+Migracije se izvršavaju kao kontrolisan, odvojen korak deployment-a, ne iz svake application instance (`08-SECURITY-AND-OPERATIONS.md` §71).
+
 ---
 
 # 42. Dokumenti i attachmenti
@@ -1030,16 +1103,16 @@ Početni preporučeni deployment:
 Linux VM
 │
 └── Docker
-    ├── Reverse Proxy
-    ├── Web
-    ├── API
-    ├── Worker
+    ├── Caddy (Reverse Proxy)
+    ├── Web        (Next.js)
+    ├── API        (NestJS — main.http.ts)
+    ├── Worker     (NestJS — main.worker.ts, isti image kao API)
     ├── PostgreSQL
     ├── Redis
     └── Object Storage
 ```
 
-Precizan hosting model definiše se pre produkcije.
+Production portal nije javno dostupan sa Interneta; dostupan je iz IT011 interne mreže i preko VPN-a (`OQ-21`, detaljno u `09-DEPLOYMENT-AND-ENVIRONMENTS.md` §7).
 
 ---
 
@@ -1055,7 +1128,7 @@ Obavezno:
 
 ---
 
-# 48. Logging
+# 48. Logging i Monitoring
 
 Centralno beležiti:
 
@@ -1065,6 +1138,29 @@ Centralno beležiti:
 - background job failures;
 - integration errors;
 - security relevant events.
+
+## Logging format
+
+**Pino** — structured JSON logging (`DEC-09`).
+
+Application log nije audit log (`08-SECURITY-AND-OPERATIONS.md` §44).
+
+## Monitoring stack
+
+Zaključano, `DEC-09`:
+
+```text
+M0 (od Phase 0)
+- Pino structured logging
+- Prometheus
+- Grafana
+- Alertmanager
+- Uptime Kuma
+- Docker log rotation
+
+Pre M9 / Email-to-Ticket
+- Loki + Promtail (centralizovani logovi)
+```
 
 ---
 
@@ -1130,3 +1226,25 @@ Zajednički Core koristi se kroz celu platformu:
 - audit;
 - documents;
 - search.
+
+---
+
+# 52. Zaključane tehničke odluke — Phase 0
+
+Sledeće tehničke odluke su eksplicitno odobrene i **ne menjaju se bez novog odobrenja**.
+
+Izvor predloga: `12-TECHNICAL-IMPLEMENTATION-REVIEW.md`.
+
+| ID | Odluka | Zaključano |
+|---|---|---|
+| `DEC-01` | ORM: **Prisma** + PostgreSQL | §3, §41 |
+| `DEC-02` | Jedan NestJS codebase `apps/api`; `main.http.ts` i `main.worker.ts`; API i Worker su odvojeni runtime/container servisi, isti codebase i isti Docker image; nema zasebnog `apps/worker` codebase-a | §4 |
+| `DEC-03` | Same-origin topologija: `portal.it011.com/*` → Next.js, `portal.it011.com/api/*` → NestJS; nema zasebnog `api.it011.com` origin-a | §4 |
+| `DEC-04` | Session: opaque server-side session ID, HttpOnly cookie, PostgreSQL kao source-of-truth, Redis samo kao cache, trenutni revoke | §6 |
+| `DEC-09` | Monitoring: Pino, Prometheus, Grafana, Alertmanager, Uptime Kuma, Docker log rotation; Loki + Promtail pre M9 | §48 |
+| `DEC-10` | Reverse proxy: **Caddy** | §3, §46 |
+| `DEC-15` | Canonical permission namespace | `03-ROLES-AND-PERMISSIONS.md` §14 |
+| `OQ-21` | Production portal nije javno dostupan; interna mreža + VPN; Graph ingestion koristi Delta Polling | §21, §46 |
+| `OQ-26` | Default timezone `Europe/Belgrade` | §33 |
+
+Odluke koje **nisu** zaključane ovim krugom ostaju otvorene u `12-TECHNICAL-IMPLEMENTATION-REVIEW.md` §15.

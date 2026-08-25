@@ -74,27 +74,29 @@ Direktno ručno menjanje source fajlova na serveru nije standardna procedura.
 
 ---
 
-# 5. Predloženi production layout
+# 5. Production layout
 
 ```text
 Linux VM
 │
-├── Reverse Proxy
-├── Web
-├── API
-├── Worker
+├── Caddy (Reverse Proxy)
+├── Web        Next.js
+├── API        NestJS — main.http.ts
+├── Worker     NestJS — main.worker.ts (isti image kao API)
 ├── PostgreSQL
 ├── Redis
 └── Object Storage
 ```
 
+API i Worker su odvojeni container servisi iz istog codebase-a i istog Docker image-a (`DEC-02`).
+
 Database, Redis i Object Storage management endpoint-i nisu javno izloženi.
 
 ---
 
-# 6. DNS
+# 6. DNS i URL model
 
-Predlog:
+Production:
 
 ```text
 portal.it011.com
@@ -106,35 +108,56 @@ Staging:
 portal-staging.it011.com
 ```
 
-Konačni hostname zaključati pre Entra App Registration konfiguracije.
+Koristi se **same-origin** model (`DEC-03`):
+
+```text
+portal.it011.com/*      → Next.js Web
+portal.it011.com/api/*  → NestJS API
+```
+
+Ne postoji zaseban `api.it011.com` origin. Browser nikada ne komunicira sa drugim origin-om.
+
+Konačni hostname zaključati pre Entra App Registration konfiguracije; redirect URI se konfiguriše na isti origin, ispod `/api/*`.
 
 ---
 
 # 7. Dostupnost
 
-Mogući modeli:
+**Status: ZAKLJUČANO (`OQ-21`).**
 
-1. interni LAN/VPN;
-2. public HTTPS + Entra ID SSO + MFA/Conditional Access.
+Production portal **nije javno dostupan sa Interneta**.
 
-Ako zaposleni treba da pristupaju van firme bez VPN-a, preporuka je drugi model.
+Dostupan je iz:
+
+- IT011 interne mreže;
+- preko VPN-a.
+
+Entra ID SSO/MFA i lokalni RBAC i dalje važe u punom obimu.
+
+Posledice:
+
+- Microsoft Graph email ingestion koristi **Delta Polling** kao primarni model, bez public webhook zavisnosti;
+- TLS sertifikat mora biti obnovljiv bez izlaganja sistema Internetu;
+- pristup van firme ide kroz VPN.
+
+Detaljno u `08-SECURITY-AND-OPERATIONS.md` §4.
 
 ---
 
 # 8. Reverse Proxy
 
+Reverse Proxy je **Caddy** (`DEC-10`).
+
 Reverse Proxy treba da obavlja:
 
 - TLS termination;
 - HTTP → HTTPS redirect;
-- routing;
+- routing po same-origin modelu (§6);
 - security headers;
 - request size limits;
 - timeout;
 - access logging;
 - rate limiting gde je potrebno.
-
-Tačan alat bira se tokom Claude Code technical review-a.
 
 ---
 
@@ -149,8 +172,12 @@ APP_ENV
 APP_URL
 API_URL
 LOG_LEVEL
-DEFAULT_TIMEZONE
+DEFAULT_TIMEZONE=Europe/Belgrade
 ```
+
+`DEFAULT_TIMEZONE` je zaključan na `Europe/Belgrade` (`OQ-26`).
+
+SLA policy / calendar može imati sopstvenu eksplicitnu timezone vrednost, koja tada ima prednost. Browser timezone nije autoritet za SLA računanje.
 
 ## Secret
 
@@ -195,10 +222,12 @@ Ovo omogućava kontrolisano uključivanje rizičnih funkcija.
 Aplikacioni servisi:
 
 ```text
-web
-api
-worker
+web       Next.js
+api       NestJS — main.http.ts
+worker    NestJS — main.worker.ts
 ```
+
+`api` i `worker` su odvojeni container servisi, ali se pokreću iz **istog Docker image-a**, sa različitim entrypoint-om (`DEC-02`). Ne postoji zaseban worker image ni zaseban worker codebase.
 
 Infrastructure:
 
@@ -206,7 +235,7 @@ Infrastructure:
 postgres
 redis
 object-storage
-reverse-proxy
+caddy (reverse-proxy)
 ```
 
 Production image mora biti reproducibilan iz Git repozitorijuma.
@@ -267,7 +296,9 @@ Production release se taguje.
 
 # 16. Database migrations
 
-Sve schema promene kroz versioned migration sistem.
+Sve schema promene kroz **Prisma** versioned migration sistem (`DEC-01`).
+
+Migracija je odvojen, kontrolisan deployment korak — ne izvršava se iz `api` ili `worker` runtime procesa.
 
 Ne menjati produkcionu bazu ručno kao redovan workflow.
 
@@ -386,11 +417,13 @@ Production deploy zahteva eksplicitno odobrenje odgovorne osobe.
 
 # 24. Microsoft Graph deployment
 
+Ingestion model je **Delta Polling** (`OQ-21`). Ne postoji public webhook endpoint koji bi trebalo izlagati ili validirati tokom deployment-a.
+
 Email-to-Ticket uključivati fazno:
 
 ```text
 Graph auth
-→ Test mailbox read
+→ Test mailbox read (delta polling)
 → Create test ticket
 → Threading
 → Acknowledgement

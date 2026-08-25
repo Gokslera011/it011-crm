@@ -52,11 +52,33 @@ Claude Code/Design ne menjaju bez eksplicitnog odobrenja:
 
 ---
 
+# 2a. Zaključane tehničke odluke — Phase 0
+
+Claude Code/Design ne menjaju bez eksplicitnog odobrenja:
+
+- ORM je **Prisma** uz PostgreSQL (`DEC-01`);
+- postoji **jedan** NestJS codebase `apps/api`, sa `main.http.ts` i `main.worker.ts` entrypoint-ima; API i Worker su odvojeni runtime/container servisi iz istog codebase-a i istog Docker image-a; nema zasebnog `apps/worker` codebase-a (`DEC-02`);
+- topologija je **same-origin**: `portal.it011.com/*` → Next.js, `portal.it011.com/api/*` → NestJS; nema zasebnog `api.it011.com` origin-a (`DEC-03`);
+- session je **opaque server-side session ID** u HttpOnly cookie-ju; PostgreSQL je source-of-truth; Redis samo cache; session se mora moći odmah revoke-ovati (`DEC-04`);
+- monitoring stack: Pino, Prometheus, Grafana, Alertmanager, Uptime Kuma, Docker log rotation; Loki + Promtail pre M9 (`DEC-09`);
+- reverse proxy je **Caddy** (`DEC-10`);
+- canonical permission namespace iz `03-ROLES-AND-PERMISSIONS.md` §14; stari nekonzistentni alias-i se ne koriste (`DEC-15`);
+- production portal **nije javno dostupan** — interna mreža i VPN; Graph ingestion koristi **Delta Polling**, ne public webhook (`OQ-21`);
+- default timezone je **`Europe/Belgrade`**; SLA policy/calendar može imati sopstvenu timezone vrednost; browser timezone nije autoritet (`OQ-26`).
+
+Pregled sa referencama: `02-SYSTEM-ARCHITECTURE.md` §52.
+
+Odluke koje nisu na ovoj listi ostaju otvorene u `12-TECHNICAL-IMPLEMENTATION-REVIEW.md` §15 i rešavaju se po milestone-ima.
+
+---
+
 # 3. Prvi Claude Code zadatak
 
-Prvi zadatak nije coding.
+**Status: IZVRŠEN.** Rezultat: `12-TECHNICAL-IMPLEMENTATION-REVIEW.md`.
 
-Koristiti prompt:
+Prvi zadatak nije bio coding.
+
+Korišćen prompt:
 
 ```text
 Pročitaj kompletnu dokumentaciju u /docs za IT011 CRM/Intranet projekat.
@@ -112,26 +134,34 @@ Implementiraj Phase 0 iz 06-MVP-IMPLEMENTATION-PLAN.md.
 
 Scope je samo project bootstrap.
 
+Poštuj zaključane tehničke odluke iz 02-SYSTEM-ARCHITECTURE.md §52.
+
 Postavi:
 - repository/workspace;
 - Next.js web;
-- NestJS API;
-- worker;
+- NestJS API (apps/api/src/main.http.ts);
+- NestJS worker (apps/api/src/main.worker.ts, isti codebase i isti Docker image);
 - PostgreSQL;
+- Prisma setup i migration infrastrukturu;
 - Redis;
 - object storage abstraction;
+- Caddy reverse proxy sa same-origin routing-om
+  (/ -> Next.js, /api/* -> NestJS);
 - Docker development stack;
 - lint;
 - typecheck;
 - unit test infrastructure;
 - health checks;
-- structured logging;
-- .env.example;
+- Pino structured logging;
+- monitoring baseline
+  (Prometheus, Grafana, Alertmanager, Uptime Kuma, Docker log rotation);
+- .env.example sa DEFAULT_TIMEZONE=Europe/Belgrade;
 - README development instructions.
 
 Ne implementiraj CRM business entitete.
 Ne implementiraj Ticketing.
 Ne implementiraj Graph integraciju.
+Ne pravi poslovni Prisma model ni business tabele.
 
 Pre promene prikaži plan i listu fajlova.
 Posle promene pokreni lint, typecheck, tests i build.

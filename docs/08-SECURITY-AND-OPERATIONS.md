@@ -88,39 +88,55 @@ Interni servisi ostaju u privatnoj Docker/network zoni ili ekvivalentnoj mrežno
 
 ---
 
-# 4. Predložena produkciona topologija
+# 4. Produkciona topologija
 
-Početni model:
+**Status: ZAKLJUČANO (`OQ-21`).**
+
+Production portal **nije javno dostupan sa Interneta**.
+
+Dostupan je iz:
+
+- IT011 interne mreže;
+- preko VPN-a.
+
+Entra ID SSO/MFA i lokalni RBAC i dalje važe u punom obimu. Mrežna nedostupnost nije zamena za autentikaciju i autorizaciju.
 
 ```text
-Internet / IT011 LAN / VPN
-          ↓
-      Firewall
-          ↓
-   Reverse Proxy
-          ↓
-  ┌─────────────────────────────┐
+IT011 LAN / VPN            Internet
+     │                        ✗ (nema direktnog pristupa portalu)
+     ▼
+ Firewall
+     │
+     ▼
+ Caddy (Reverse Proxy, TLS)
+     │
+     ├── portal.it011.com/*      →  Web (Next.js)
+     └── portal.it011.com/api/*  →  API (NestJS)
+     │
+  ┌──┴──────────────────────────┐
   │ Application Network         │
   │                             │
   │ Web                         │
-  │ API                         │
-  │ Worker                      │
+  │ API      (main.http.ts)     │
+  │ Worker   (main.worker.ts)   │
   │                             │
   │ PostgreSQL                  │
   │ Redis                       │
-  │ Object Storage             │
+  │ Object Storage              │
   └─────────────────────────────┘
 ```
 
-Ukoliko je portal dostupan samo interno ili kroz VPN, to dodatno smanjuje exposure.
+Same-origin model je zaključan (`DEC-03`); ne postoji zaseban `api.it011.com` origin.
 
-Konačna odluka o dostupnosti:
+## Posledica po Microsoft Graph integraciju
 
-- internal only;
-- VPN;
-- public HTTPS + Entra SSO;
+Pošto sistem nema javno dostupan inbound endpoint, Graph email ingestion koristi **Delta Polling** kao primarni model, a ne public webhook (`02-SYSTEM-ARCHITECTURE.md` §21, `05-TICKETING-SPECIFICATION.md` §7).
 
-biće zaključana pre production deployment-a.
+Delta polling je odlazna konekcija ka Microsoft Graph-u i ne zahteva izlaganje sistema Internetu.
+
+## Posledica po TLS
+
+Sertifikat za `portal.it011.com` mora se moći izdati i obnavljati bez izlaganja sistema Internetu.
 
 ---
 
@@ -241,16 +257,28 @@ System Administrator nema automatski poslovni pristup HR sadržaju samo zato št
 
 # 12. Session Security
 
-Za web session/auth token strategiju koristiti bezbedan standardni Entra/OIDC pristup.
+**Status: ZAKLJUČANO (`DEC-04`).**
 
-Ako se koriste cookies:
+Session model:
+
+- **opaque server-side session ID** — session identifikator ne nosi sam po sebi identitet ni dozvole;
+- prenosi se kroz **HttpOnly cookie**;
+- **PostgreSQL je source-of-truth** za sessions;
+- Redis se može koristiti isključivo kao cache, **nikada** kao source-of-truth;
+- session mora moći da se **odmah revoke-uje** pri offboarding-u ili deaktivaciji korisnika.
+
+Ne koristi se self-contained token kao jedini nosilac autorizacije, jer se takav token ne može trenutno opozvati.
+
+Cookie zahtevi:
 
 - `HttpOnly`;
 - `Secure`;
 - odgovarajući `SameSite`;
-- rotacija/istek;
-- zaštita od session fixation-a;
-- server-side provera session validity gde je primenljivo.
+- rotacija session ID-a posle uspešnog login-a (zaštita od session fixation-a);
+- sliding i apsolutni istek;
+- server-side provera session validity pri svakom zahtevu.
+
+Gubitak Redis cache-a ne sme poništiti aktivne sesije, jer sesije žive u PostgreSQL-u.
 
 Production session nikada ne sme ići preko HTTP.
 
@@ -296,15 +324,20 @@ Tačne vrednosti potvrditi prema stvarnoj frontend arhitekturi.
 
 # 15. CORS
 
-CORS ne postavljati na:
+Aplikacija koristi **same-origin** model (`DEC-03`):
 
 ```text
-*
+portal.it011.com/*      → Web
+portal.it011.com/api/*  → API
 ```
 
-za authenticated production API.
+Browser zbog toga ne pravi cross-origin zahteve ka API-ju i **cross-origin CORS pristup se ne otvara**.
 
-Dozvoliti samo potrebne frontend origin-e.
+Ako bi neki budući scenario ipak zahtevao cross-origin pristup:
+
+- CORS se nikada ne postavlja na `*` za authenticated production API;
+- dozvoljavaju se samo eksplicitno navedeni origin-i;
+- promena zahteva odobrenje jer menja security model.
 
 Development konfiguracija može biti drugačija od production-a.
 
@@ -950,19 +983,28 @@ Critical:
 
 # 54. Monitoring tools
 
-Tačan alat nije još zaključan.
+**Status: ZAKLJUČANO (`DEC-09`).**
 
-Moguće self-hosted opcije:
+## Od M0 / Phase 0
 
-- Prometheus;
-- Grafana;
-- Loki;
-- Uptime Kuma;
-- drugi odgovarajući alati.
+```text
+Pino            structured JSON logging
+Prometheus      metrike
+Grafana         dashboards
+Alertmanager    alerting
+Uptime Kuma     blackbox provera + SSL expiry
+Docker          log rotation
+```
 
-Ne uvoditi nepotrebno kompleksan observability stack u MVP-u.
+## Pre M9 / Email-to-Ticket
 
-Claude Code technical review treba da predloži optimalan minimalni set.
+```text
+Loki + Promtail   centralizovani logovi
+```
+
+Centralizovani logovi se uvode pre Email-to-Ticket faze jer dijagnostika threading i ingestion problema zahteva pretragu logova kroz više servisa.
+
+Ne uvoditi nepotrebno kompleksan observability stack izvan ovog seta bez odobrenja.
 
 ---
 
@@ -1231,13 +1273,15 @@ Production deployment treba da ima kontrolisanu approval tačku.
 
 # 71. Database migrations u deployment-u
 
+Migracije se izvršavaju kroz **Prisma** versioned migration sistem (`DEC-01`).
+
 Migration:
 
 - versioned;
 - review-ovana;
 - testirana na staging-u;
 - backup pre rizične production migracije;
-- ne izvršavati nekontrolisano iz svakog application instance-a.
+- ne izvršavati nekontrolisano iz svakog application instance-a — migracija je odvojen, kontrolisan deployment korak.
 
 Kod destruktivnih promena koristiti multi-step migration.
 
@@ -1352,15 +1396,21 @@ PostgreSQL, Redis i MinIO management port ne izlagati Internetu.
 
 # 79. Reverse Proxy
 
+Reverse proxy je **Caddy** (`DEC-10`).
+
 Reverse proxy odgovoran za:
 
 - TLS;
 - request size limits;
 - security headers deo;
-- routing;
+- routing po same-origin modelu (`DEC-03`):
+  - `portal.it011.com/*` → Web,
+  - `portal.it011.com/api/*` → API;
 - timeout politike;
 - access logs;
 - eventualni rate limit deo.
+
+Sertifikat mora biti obnovljiv bez izlaganja sistema Internetu (§4).
 
 ---
 
@@ -2036,25 +2086,31 @@ Kako da restore-ujem bazu?
 
 # 119. Tehničke odluke koje Claude Code treba da potvrdi
 
-Tokom početnog Technical Review-a Claude Code treba da predloži i obrazloži:
+Technical Review je izvršen — `12-TECHNICAL-IMPLEMENTATION-REVIEW.md`.
 
-1. ORM za PostgreSQL;
-2. migration mehanizam;
-3. Entra/OIDC biblioteku;
-4. session/token model;
-5. tačne Microsoft Graph permissions;
-6. certificate vs client secret pristup;
-7. queue/outbox implementaciju;
-8. malware scanning model;
-9. minimalni monitoring stack;
-10. logging format;
-11. secrets management za MVP;
-12. backup alat/proceduru;
-13. deployment pipeline;
-14. reverse proxy;
-15. production topology.
+Status pojedinačnih stavki:
 
-Ne sme menjati poslovna security pravila bez odobrenja.
+| # | Odluka | Status |
+|---|---|---|
+| 1 | ORM za PostgreSQL | **ZAKLJUČANO** — Prisma (`DEC-01`) |
+| 2 | Migration mehanizam | **ZAKLJUČANO** — Prisma versioned migracije, uz `DEC-01` |
+| 3 | Entra/OIDC biblioteka | OTVORENO |
+| 4 | Session/token model | **ZAKLJUČANO** — `DEC-04`, §12 |
+| 5 | Tačne Microsoft Graph permissions | OTVORENO |
+| 6 | Certificate vs client secret pristup | OTVORENO |
+| 7 | Queue/outbox implementacija | OTVORENO |
+| 8 | Malware scanning model | OTVORENO |
+| 9 | Minimalni monitoring stack | **ZAKLJUČANO** — `DEC-09`, §54 |
+| 10 | Logging format | **ZAKLJUČANO** — Pino, `DEC-09`, §54 |
+| 11 | Secrets management za MVP | OTVORENO |
+| 12 | Backup alat/procedura | OTVORENO |
+| 13 | Deployment pipeline | OTVORENO |
+| 14 | Reverse proxy | **ZAKLJUČANO** — Caddy (`DEC-10`), §79 |
+| 15 | Production topology | **ZAKLJUČANO** — internal/VPN (`OQ-21`), §4 |
+
+Otvorene stavke se rešavaju po milestone-ima, prema `12-TECHNICAL-IMPLEMENTATION-REVIEW.md` §15.
+
+Ne sme se menjati poslovna security pravila bez odobrenja.
 
 ---
 

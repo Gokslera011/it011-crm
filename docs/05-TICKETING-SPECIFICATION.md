@@ -205,6 +205,14 @@ Mailbox treba da bude servisni/shared mailbox u Microsoft 365 okruženju.
 
 Ticketing sistem ne treba da zavisi od Outlook desktop klijenta.
 
+## Ingestion model
+
+Primarni model preuzimanja poruka je **Graph Delta Polling** (`OQ-21`).
+
+Razlog: produkcioni portal nije javno dostupan sa Interneta, već samo iz IT011 interne mreže i preko VPN-a. Graph change notification (webhook) bi zahtevao javno dostupan inbound HTTPS endpoint, pa se **ne koristi** kao primarna zavisnost.
+
+Delta polling koristi odlaznu konekciju ka Microsoft Graph-u i radi bez javne izloženosti sistema.
+
 ---
 
 # 8. Email ingestion pipeline
@@ -1038,6 +1046,14 @@ Podržati:
 - working periods;
 - praznike;
 - posebne neradne dane.
+
+## Timezone
+
+Default aplikaciona timezone je **`Europe/Belgrade`** (`OQ-26`).
+
+SLA policy / calendar može imati sopstvenu eksplicitnu timezone vrednost, koja tada ima prednost nad default vrednošću.
+
+Browser timezone korisnika **nije** autoritet za SLA računanje.
 
 ---
 

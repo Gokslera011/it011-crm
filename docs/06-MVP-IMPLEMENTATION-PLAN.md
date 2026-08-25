@@ -77,8 +77,11 @@ Početni predlog:
 IT011-CRM/
 │
 ├── apps/
-│   ├── web/
-│   └── api/
+│   ├── web/                    Next.js
+│   └── api/                    NestJS — HTTP i Worker iz istog codebase-a
+│       └── src/
+│           ├── main.http.ts    HTTP/API entrypoint
+│           └── main.worker.ts  BullMQ / background worker entrypoint
 │
 ├── packages/
 │   ├── shared/
@@ -87,7 +90,7 @@ IT011-CRM/
 │
 ├── infrastructure/
 │   ├── docker/
-│   ├── nginx/
+│   ├── caddy/
 │   └── scripts/
 │
 ├── docs/
@@ -104,7 +107,19 @@ IT011-CRM/
 └── package.json
 ```
 
-Tačna monorepo struktura može se prilagoditi kada Claude Code analizira inicijalni projekat, ali moduli i odgovornosti moraju ostati jasno razdvojeni.
+## Worker arhitektura
+
+Zaključano, `DEC-02`:
+
+- postoji **jedan** NestJS codebase — `apps/api`;
+- `apps/api/src/main.http.ts` je HTTP/API entrypoint;
+- `apps/api/src/main.worker.ts` je BullMQ/background worker entrypoint;
+- API i Worker su **odvojeni runtime/container servisi**, ali koriste isti codebase i **isti Docker image**;
+- **ne pravi se** zaseban `apps/worker` codebase.
+
+Reverse proxy konfiguracija se drži u `infrastructure/caddy/` (`DEC-10`).
+
+Ostatak monorepo strukture može se prilagoditi tokom Phase 0, ali moduli i odgovornosti moraju ostati jasno razdvojeni, a gore navedene zaključane odluke se ne menjaju.
 
 ---
 
@@ -130,6 +145,7 @@ REST API
 
 ```text
 PostgreSQL
+Prisma (ORM + versioned migracije)
 ```
 
 ## Background processing
@@ -150,6 +166,12 @@ MinIO za self-hosted varijantu
 
 ```text
 Microsoft Entra ID SSO
+
+Session:
+opaque server-side session ID
+HttpOnly cookie
+PostgreSQL kao source-of-truth
+Redis samo kao cache
 ```
 
 ## Email integration
@@ -157,6 +179,9 @@ Microsoft Entra ID SSO
 ```text
 Microsoft Graph API
 tickets@it011.com
+
+Ingestion model:
+Delta Polling (bez public webhook zavisnosti)
 ```
 
 ## Deployment
@@ -164,8 +189,30 @@ tickets@it011.com
 ```text
 Linux VM
 Docker
-Reverse Proxy
+Caddy (Reverse Proxy)
+
+Topologija (same-origin):
+portal.it011.com/*      → Next.js
+portal.it011.com/api/*  → NestJS API
 ```
+
+## Logging / Monitoring
+
+```text
+Pino
+Prometheus
+Grafana
+Alertmanager
+Uptime Kuma
+Docker log rotation
+
+Pre M9:
+Loki + Promtail
+```
+
+Zaključane tehničke odluke: `DEC-01`, `DEC-02`, `DEC-03`, `DEC-04`, `DEC-09`, `DEC-10`, `DEC-15`, `OQ-21`, `OQ-26`.
+
+Pregled u `02-SYSTEM-ARCHITECTURE.md` §52.
 
 ---
 
@@ -247,10 +294,13 @@ Napraviti stabilnu tehničku osnovu bez poslovnih modula.
 - inicijalizacija repozitorijuma;
 - monorepo / workspace setup;
 - Next.js aplikacija;
-- NestJS API;
+- NestJS API — `main.http.ts` entrypoint;
+- NestJS Worker — `main.worker.ts` entrypoint, isti codebase i image;
 - PostgreSQL konekcija;
+- Prisma setup i migration infrastruktura;
 - Redis konekcija;
 - MinIO/S3 abstraction;
+- Caddy reverse proxy sa same-origin routing-om;
 - Docker Compose;
 - development environment;
 - linting;
@@ -258,9 +308,12 @@ Napraviti stabilnu tehničku osnovu bez poslovnih modula.
 - TypeScript strict konfiguracija;
 - osnovni health endpoint;
 - centralna error handling struktura;
-- structured logging;
-- `.env.example`;
+- Pino structured logging;
+- osnovni monitoring baseline (Prometheus, Grafana, Alertmanager, Uptime Kuma, Docker log rotation);
+- `.env.example` uključujući `DEFAULT_TIMEZONE=Europe/Belgrade`;
 - README sa development instrukcijama.
+
+Poslovni moduli, Prisma domenski model i business tabele **nisu** deo Phase 0.
 
 ## Acceptance
 
@@ -271,6 +324,15 @@ docker compose up
 treba da podigne kompletno development okruženje.
 
 Web i API health check moraju raditi bez ručnog popravljanja konfiguracije.
+
+Routing mora raditi po same-origin modelu (`DEC-03`):
+
+```text
+/       → Next.js
+/api/*  → NestJS API
+```
+
+API i Worker moraju se podizati kao odvojeni servisi iz istog image-a (`DEC-02`).
 
 ---
 
@@ -310,10 +372,14 @@ user_roles
 queues
 queue_memberships
 
+sessions
+
 audit_logs
 notifications
 application_settings
 ```
+
+`sessions` je posledica `DEC-04` — PostgreSQL je source-of-truth za sessions, a session mora moći odmah da se revoke-uje pri offboarding-u ili deaktivaciji korisnika.
 
 ---
 
@@ -341,6 +407,19 @@ Role + Team + Queue Membership
 ```
 
 Lokalni profil ne čuva Microsoft password.
+
+## Redirect URI i session
+
+Zbog same-origin topologije (`DEC-03`), redirect URI se konfiguriše na `portal.it011.com` origin, ispod `/api/*` putanje. Ne koristi se zaseban `api.it011.com` origin.
+
+Posle uspešne Entra autentikacije aplikacija kreira sopstvenu sesiju prema `DEC-04`:
+
+```text
+opaque server-side session ID
+HttpOnly cookie
+PostgreSQL kao source-of-truth
+Redis samo kao cache
+```
 
 ---
 
@@ -1556,7 +1635,7 @@ Tek potom menjati kod.
 
 # 62. Database migrations
 
-Sve promene baze moraju koristiti migration sistem.
+Sve promene baze moraju koristiti **Prisma** versioned migracije (`DEC-01`).
 
 Ne menjati produkcionu bazu ručno kroz SQL GUI osim u dokumentovanom incident/recovery slučaju.
 
@@ -1566,6 +1645,8 @@ Migration mora biti:
 - repeatable u deployment procesu;
 - testirana na staging-u;
 - backup-aware kod rizičnih promena.
+
+Migracije se izvršavaju kao kontrolisan, odvojen deployment korak, ne iz svake application instance.
 
 ---
 
@@ -1629,6 +1710,20 @@ Minimalno pratiti:
 - outgoing mail failures;
 - disk/storage usage;
 - backup status.
+
+Monitoring stack je zaključan (`DEC-09`):
+
+```text
+Prometheus
+Grafana
+Alertmanager
+Uptime Kuma
+Pino structured logging
+Docker log rotation
+
+Pre M9 / Email-to-Ticket:
+Loki + Promtail
+```
 
 ---
 
@@ -1761,9 +1856,13 @@ Nakon stabilizacije:
 
 # 71. Prvi Claude Code zadatak
 
-Kada se projekat prebaci u Claude Code, prvi task ne treba da bude implementacija CRM funkcije.
+**Status: IZVRŠEN.** Rezultat: `12-TECHNICAL-IMPLEMENTATION-REVIEW.md`.
 
-Prvi task treba da bude:
+Prvi krug tehničkih odluka je odobren i zaključan (`DEC-01`, `DEC-02`, `DEC-03`, `DEC-04`, `DEC-09`, `DEC-10`, `DEC-15`, `OQ-21`, `OQ-26`). Pregled u `02-SYSTEM-ARCHITECTURE.md` §52.
+
+Preostale odluke iz review-a ostaju otvorene i rešavaju se po milestone-ima.
+
+Zadatak je glasio:
 
 ```text
 Analiziraj kompletnu dokumentaciju u /docs.
@@ -1800,15 +1899,24 @@ Ne implementiraj CRM ili Ticketing business funkcionalnosti.
 Postavi:
 - repo/workspace;
 - Next.js;
-- NestJS;
+- NestJS API (main.http.ts);
+- NestJS Worker (main.worker.ts, isti codebase i image);
 - PostgreSQL;
+- Prisma migration infrastrukturu;
 - Redis;
 - object storage abstraction;
+- Caddy reverse proxy (same-origin routing);
 - Docker development environment;
 - lint/test infrastructure;
 - health checks;
+- Pino structured logging;
+- monitoring baseline;
 - env template;
 - README.
+
+Poštuj zaključane odluke iz 02-SYSTEM-ARCHITECTURE.md §52.
+
+Ne implementiraj poslovni Prisma model niti business tabele.
 
 Na kraju pokreni testove i dokumentuj tačno šta je napravljeno.
 ```

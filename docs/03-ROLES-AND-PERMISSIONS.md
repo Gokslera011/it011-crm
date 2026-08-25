@@ -348,15 +348,70 @@ Ova rola može biti korisna za:
 
 # 14. Permission namespace
 
-Permissions treba imenovati konzistentno.
+**Status: ZAKLJUČANO (`DEC-15`).**
 
-Predloženi format:
+Ovo je canonical permission namespace. Svi dokumenti i sav kod koriste isključivo ove stringove.
+
+Format:
 
 ```text
 <module>.<entity>.<action>
 ```
 
-Primer:
+## Top-level namespace
+
+| Namespace | Oblast |
+|---|---|
+| `crm.*` | CRM entiteti — company, contact, location, contract, service, provider, asset |
+| `ticket.*` | Ticketing |
+| `sla.*` | SLA politike |
+| `report.*` | Izveštaji |
+| `audit.*` | Audit log |
+| `admin.*` | Administracija sistema |
+| `vault.*` | Reference prema eksternom Password Vault sistemu |
+| `hr.*` | HR / Administracija |
+
+`hr.*` je rezervisan namespace. Konkretne `hr.*` dozvole definišu se kada se HR modul specificira.
+
+## Ukinuti alias-i
+
+Sledeći nekonzistentni oblici se **ne koriste** i ne zadržavaju se kao alias-i:
+
+```text
+contract.view          → crm.contract.view
+contract.create        → crm.contract.create
+contract.edit          → crm.contract.edit
+contract.document.view → crm.contract.document.view
+contract.finance.view  → crm.contract.finance.view
+contract.finance.edit  → crm.contract.finance.edit
+
+service.view           → crm.service.view
+service.create         → crm.service.create
+service.edit           → crm.service.edit
+service.technical.view → crm.service.technical.view
+service.technical.edit → crm.service.technical.edit
+service.finance.view   → crm.service.finance.view
+service.finance.edit   → crm.service.finance.edit
+
+provider.view          → crm.provider.view
+provider.edit          → crm.provider.edit
+
+asset.view             → crm.asset.view
+asset.create           → crm.asset.create
+asset.edit             → crm.asset.edit
+```
+
+Takođe se ne koriste raniji oblici iz `02-SYSTEM-ARCHITECTURE.md`:
+
+```text
+crm.contract.view_limited  → crm.contract.view (bez crm.contract.finance.view)
+ticket.comment_internal    → ticket.internal_note
+finance.view               → crm.contract.finance.view / crm.service.finance.view
+```
+
+Preimenovanje je isključivo terminološko. Poslovno značenje svake dozvole ostaje nepromenjeno.
+
+## Canonical lista
 
 ```text
 crm.company.view
@@ -371,30 +426,30 @@ crm.location.view
 crm.location.create
 crm.location.edit
 
-contract.view
-contract.create
-contract.edit
-contract.document.view
+crm.contract.view
+crm.contract.create
+crm.contract.edit
+crm.contract.document.view
 
-contract.finance.view
-contract.finance.edit
+crm.contract.finance.view
+crm.contract.finance.edit
 
-service.view
-service.create
-service.edit
+crm.service.view
+crm.service.create
+crm.service.edit
 
-service.technical.view
-service.technical.edit
+crm.service.technical.view
+crm.service.technical.edit
 
-service.finance.view
-service.finance.edit
+crm.service.finance.view
+crm.service.finance.edit
 
-provider.view
-provider.edit
+crm.provider.view
+crm.provider.edit
 
-asset.view
-asset.create
-asset.edit
+crm.asset.view
+crm.asset.create
+crm.asset.edit
 
 ticket.view
 ticket.create
@@ -446,8 +501,8 @@ Pod finansijskim podacima se smatraju najmanje:
 Permission:
 
 ```text
-contract.finance.view
-service.finance.view
+crm.contract.finance.view
+crm.service.finance.view
 ```
 
 Bez odgovarajuće permission, polja se ne prikazuju u UI-u i backend API ih ne vraća korisniku.
@@ -476,8 +531,8 @@ Primeri:
 Permissions:
 
 ```text
-service.technical.view
-service.technical.edit
+crm.service.technical.view
+crm.service.technical.edit
 ```
 
 Prodaja može videti osnovni opis usluge bez prava da menja tehničku konfiguraciju.

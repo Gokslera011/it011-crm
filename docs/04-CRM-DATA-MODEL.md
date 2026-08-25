@@ -762,8 +762,8 @@ Za provider troškove koristi se relacija `customer_service_providers`.
 Backend permission:
 
 ```text
-service.finance.view
-service.finance.edit
+crm.service.finance.view
+crm.service.finance.edit
 ```
 
 ---
@@ -1477,6 +1477,14 @@ valid_from DATE
 valid_until DATE
 created_at TIMESTAMPTZ
 ```
+
+## Timezone
+
+Default aplikaciona timezone je **`Europe/Belgrade`** (`OQ-26`).
+
+SLA policy / calendar može imati sopstvenu eksplicitnu timezone vrednost.
+
+Browser timezone korisnika nije autoritet za poslovno računanje vremena.
 
 ---
 

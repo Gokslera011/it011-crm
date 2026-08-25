@@ -64,12 +64,13 @@ Posebno testirati:
 Testirati:
 
 - PostgreSQL;
-- migrations;
+- Prisma migrations;
 - Redis;
 - queue;
 - object storage;
 - Graph abstraction;
 - auth mapping;
+- session lifecycle i revoke;
 - backend authorization;
 - worker processing.
 
@@ -494,6 +495,14 @@ zadovoljava First Response
 
 # 32. SLA timezone
 
+Default aplikaciona timezone je `Europe/Belgrade` (`OQ-26`).
+
+Testirati:
+
+- SLA računanje sa default timezone-om;
+- SLA policy/calendar sa eksplicitnom timezone vrednošću koja se razlikuje od default-a;
+- korisnika čiji je browser u drugoj timezone.
+
 Browser timezone korisnika ne sme menjati poslovni SLA rezultat.
 
 ---
@@ -610,9 +619,14 @@ Active → Disabled
 Očekivanje:
 
 - pristup odbijen;
+- **postojeća aktivna sesija se odmah poništava** (`DEC-04`);
 - audit istorija ostaje;
 - stari zapisi ostaju;
 - otvoreni tiketi mogu biti reassigned.
+
+Test mora pokriti korisnika koji je već ulogovan u trenutku deaktivacije, ne samo novi login pokušaj.
+
+Gubitak Redis cache-a ne sme poništiti validne sesije, jer je PostgreSQL source-of-truth.
 
 ---
 

@@ -1547,7 +1547,11 @@ pre 4 min
 
 Tooltip može prikazati pun timestamp.
 
+Default aplikaciona timezone je **`Europe/Belgrade`** (`OQ-26`).
+
 SLA koristi timezone definisan SLA policy-jem, ne browser timezone kao poslovni source-of-truth.
+
+Ako se prikazano vreme razlikuje od SLA timezone-a, UI to mora jasno da naznači.
 
 ---
 
@@ -1621,6 +1625,15 @@ Primer:
 /services/{id}
 /tickets/{ticketNumber}
 ```
+
+Aplikacija koristi same-origin model (`DEC-03`):
+
+```text
+portal.it011.com/*      → aplikacione rute
+portal.it011.com/api/*  → API
+```
+
+`/api/*` je rezervisan prefiks i ne koristi se za aplikacione rute.
 
 ---
 
