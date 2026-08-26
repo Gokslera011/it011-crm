@@ -925,6 +925,28 @@ Predvideti:
 - checksum;
 - safe filename handling.
 
+## Autorizacija
+
+**Status: ZAKLJUČANO (`GAP-08`, `03-ROLES-AND-PERMISSIONS.md` §15b).**
+
+Attachment nasleđuje autorizacioni kontekst **tiketa** kome pripada:
+
+```text
+zahtev za attachment
+      ↓
+razreši tiket kome attachment pripada
+      ↓
+proveri ticket.attachment.view
+      ↓
+proveri ticket visibility scope (§18 u dokumentu 03)
+      ↓
+tek tada isporuči sadržaj
+```
+
+> Poznavanje attachment UUID-a nikada nije dovoljan uslov za pristup.
+
+Isto važi za download, preview i metapodatke.
+
 ---
 
 # 39. SLA koncept
@@ -1690,11 +1712,18 @@ ticket.provider_case.edit
 ticket.watchers.manage
 ticket.relations.manage
 
+ticket.attachment.view
+ticket.attachment.upload
+ticket.attachment.delete
+
 sla.view
 sla.manage
 ```
 
 Detaljno definisano u `03-ROLES-AND-PERMISSIONS.md`.
+
+Attachment dozvole su uvedene sa `GAP-08` — attachment nasleđuje autorizacioni
+kontekst tiketa (`03-ROLES-AND-PERMISSIONS.md` §15b).
 
 ---
 

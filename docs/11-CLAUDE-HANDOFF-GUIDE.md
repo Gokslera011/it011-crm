@@ -68,7 +68,37 @@ Claude Code/Design ne menjaju bez eksplicitnog odobrenja:
 
 Pregled sa referencama: `02-SYSTEM-ARCHITECTURE.md` §52.
 
-Odluke koje nisu na ovoj listi ostaju otvorene u `12-TECHNICAL-IMPLEMENTATION-REVIEW.md` §15 i rešavaju se po milestone-ima.
+---
+
+# 2b. Zaključane odluke — M1 (Auth + RBAC)
+
+Claude Code/Design ne menjaju bez eksplicitnog odobrenja:
+
+- finansijske dozvole su **podeljene** na `crm.service.finance.customer.*` i
+  `crm.service.finance.provider.*`; marža nema sopstvenu dozvolu i prikazuje se samo
+  kada korisnik ima **obe** strane izračuna (`DEC-13`);
+- NOC i Servis po default-u i dalje ne vide nijednu finansijsku stranu;
+- **Prodaja po default-u ima samo customer stranu** — vidi Customer MRC/OTC, ali ne
+  vidi trošak provajdera ni maržu; provider finance prava se mogu dodeliti eksplicitno,
+  ali **nisu deo default Sales role**;
+- Management i Finance mogu imati obe strane prema matrici u
+  `03-ROLES-AND-PERMISSIONS.md` §27;
+- korisnik **ne može menjati sopstvene role ni permissions**; System Administrator ne
+  može sam sebi dodeliti Finance ni HR prava; takve izmene se auditiraju i generišu
+  security alert ka Management-u (`DEC-17`);
+- pun break-glass workflow **nije** deo MVP-a;
+- `companies.account_manager_user_id` je nullable FK ka `users` i predstavlja primarnog
+  Account Manager-a; permission scope je proširen sa `OWNED_COMPANIES`; jedan primarni
+  Account Manager po firmi, **bez N:N modela** (`GAP-06` / `OQ-28`);
+- zaseban `*.export` permission namespace se **ne uvodi** — export koristi isti read
+  permission, isti scope filter i isti serialization sloj kao API (`GAP-07` / `DEC-20`);
+- globalni `document.*` namespace se **ne uvodi** — dokument nasleđuje autorizacioni
+  kontekst parent entiteta; poznavanje document UUID-a nikada nije dovoljan uslov za
+  pristup (`GAP-08`).
+
+Pregled sa referencama: `02-SYSTEM-ARCHITECTURE.md` §53.
+
+Odluke koje nisu na ovim listama ostaju otvorene u `12-TECHNICAL-IMPLEMENTATION-REVIEW.md` §15 i rešavaju se po milestone-ima.
 
 ---
 
@@ -334,6 +364,10 @@ Pre merge-a proveriti:
 - da li postoji scope creep;
 - da li je promenio business logic;
 - da li su permissions backend-enforced;
+- da li koristi canonical permission stringove iz `03-ROLES-AND-PERMISSIONS.md` §14;
+- da li je scope primenjen u upitu, a ne u memoriji;
+- da li export deli serialization sloj sa API-jem;
+- da li dokument razrešava parent entitet pre isporuke;
 - da li je dodao testove;
 - da li failure states postoje;
 - da li je uneo nepotrebne dependencies;

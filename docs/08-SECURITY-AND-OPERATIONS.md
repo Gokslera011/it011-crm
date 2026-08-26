@@ -233,17 +233,22 @@ Frontend sakrivanje menija ili dugmeta nije security kontrola.
 
 NOC i Servis ne dobijaju finansijske vrednosti kroz API ako nemaju permission.
 
-Zaštićeni podaci uključuju:
+Finansijski domain je podeljen na dve strane (`DEC-13`,
+`03-ROLES-AND-PERMISSIONS.md` §15):
 
-- Customer MRC;
-- Customer OTC;
-- Provider MRC;
-- Provider OTC;
-- margin/gross difference.
+| Strana | Zaštićeni podaci | Permission |
+|---|---|---|
+| Customer | Customer MRC, Customer OTC | `crm.service.finance.customer.view` |
+| Provider | Provider MRC, Provider OTC | `crm.service.finance.provider.view` |
+
+Marža nema sopstvenu dozvolu — vraća se **samo** kada korisnik ima obe strane.
 
 API response treba filtrirati na serveru.
 
 Ne vraćati skrivene vrednosti frontend-u pa ih samo sakrivati CSS-om.
+
+Kada korisnik ima samo jednu stranu, backend ne sme vratiti ni maržu ni polja iz kojih
+bi se marža mogla rekonstruisati. Izostavljanje samo polja `margin` nije dovoljno.
 
 ---
 
@@ -252,6 +257,26 @@ Ne vraćati skrivene vrednosti frontend-u pa ih samo sakrivati CSS-om.
 HR podaci predstavljaju zaseban permission domain.
 
 System Administrator nema automatski poslovni pristup HR sadržaju samo zato što tehnički administrira aplikaciju.
+
+## Zaštita od samododele
+
+**Status: ZAKLJUČANO (`DEC-17`).**
+
+Segregacija Finance i HR domena bila bi prazna kada bi nosilac `admin.roles.manage`
+mogao sam sebi dodeliti ta prava.
+
+Backend zato sprovodi:
+
+- korisnik **ne može menjati sopstvene role ni permissions** — svaka izmena gde je
+  `target_user_id = current_user.id` se odbija, bez obzira na dozvole;
+- System Administrator **ne može sam sebi dodeliti Finance ni HR prava**;
+- izmena Finance ili HR privilegija se **auditira** (§41, §42);
+- izmena Finance ili HR privilegija generiše **security alert ka Management-u** (§86).
+
+Dodela Finance/HR prava zato zahteva drugog korisnika sa `admin.roles.manage` — što je
+minimalna separation of duties.
+
+Pun break-glass workflow nije deo MVP-a (`03-ROLES-AND-PERMISSIONS.md` §33).
 
 ---
 
@@ -495,6 +520,37 @@ Object storage:
 - management UI nije javno izložen;
 - credentials su secret;
 - backup obavezan.
+
+## Autorizacija pristupa dokumentu
+
+**Status: ZAKLJUČANO (`GAP-08`, `03-ROLES-AND-PERMISSIONS.md` §15b).**
+
+Storage sloj nema pojam poslovne dozvole. Autorizaciju mora razrešiti aplikacija, i to
+kroz **parent entitet** dokumenta:
+
+```text
+zahtev za dokument
+      ↓
+razreši parent iz document_links
+      ↓
+proveri permission parent entiteta   npr. crm.contract.document.view
+      ↓
+proveri scope parent entiteta
+      ↓
+tek tada isporuči sadržaj
+```
+
+Zaključano pravilo:
+
+> Poznavanje document UUID-a nikada nije dovoljan uslov za pristup.
+
+Posledice:
+
+- ne postoji globalni `document.*` permission koji zaobilazi parent proveru;
+- dokument bez validnog `document_links` zapisa se **ne servira**;
+- isto pravilo važi za download, preview i metapodatke;
+- ako se kasnije uvedu presigned URL-ovi, izdaju se **tek nakon** ove provere i sa
+  kratkim rokom važenja.
 
 ---
 
@@ -761,6 +817,11 @@ Auditovati:
 
 - permission izmene;
 - role izmene;
+- **izmene Finance privilegija** (`DEC-17`);
+- **izmene HR privilegija** (`DEC-17`);
+- **odbijene pokušaje izmene sopstvenih rola/permissions** (`DEC-17`);
+- **izmenu `companies.account_manager_user_id`** — menja ko vidi firmu kroz
+  `OWNED_COMPANIES` scope (`GAP-06`);
 - user enable/disable;
 - Company critical izmene;
 - Contract izmene;
@@ -1519,6 +1580,10 @@ Posebno pratiti:
 
 - repeated permission denied;
 - admin role changes;
+- **dodelu ili oduzimanje Finance privilegija** — alert ka Management-u (`DEC-17`);
+- **dodelu ili oduzimanje HR privilegija** — alert ka Management-u (`DEC-17`);
+- **pokušaj izmene sopstvenih rola/permissions** (`DEC-17`);
+- **pristup dokumentu bez validnog parent konteksta** (`GAP-08`);
 - Entra user mapping changes;
 - suspicious upload blocks;
 - failed Graph auth;
@@ -1758,7 +1823,17 @@ Primeniti data minimization:
 
 # 101. Excel Export Security
 
-Export mora poštovati iste permissions kao UI/API.
+**Status: ZAKLJUČANO (`GAP-07` / `DEC-20`, `03-ROLES-AND-PERMISSIONS.md` §15a).**
+
+Zaseban `*.export` permission namespace se **ne uvodi**.
+
+Export koristi:
+
+- isti backend read permission kao odgovarajući API poziv;
+- isti scope filter;
+- isti field projection / serialization sloj.
+
+> Korisnik nikada ne sme kroz Excel/CSV export dobiti podatak koji ne sme da vidi u aplikaciji.
 
 Primer:
 
@@ -1770,11 +1845,15 @@ Export Customer Services
 
 ne dobija skrivene:
 
-- MRC;
-- Provider MRC;
+- Customer MRC / OTC;
+- Provider MRC / OTC;
 - margin.
 
 Export endpoint radi server-side filtering.
+
+Implementaciono ograničenje: export **ne sme** graditi sopstveni upit ni sopstveni
+mapper. Ako zaobiđe zajednički serialization sloj, pravilo se ne može garantovati i
+regresija prolazi nezapaženo.
 
 ---
 
@@ -1805,6 +1884,10 @@ Admin ekrani:
 - Integration;
 
 moraju imati stroži access control.
+
+Ekrani za role i permissions moraju sprovoditi `DEC-17` (§11): sopstveni nalog se ne
+može menjati, a izmene Finance/HR privilegija se auditiraju i alertuju. Ograničenje je
+backend kontrola — nije dovoljno onemogućiti dugme u UI-u.
 
 Ne prikazivati Graph secret u UI nakon inicijalnog unosa.
 

@@ -262,14 +262,57 @@ ticket.update
 ticket.internal_note
 ticket.reply_customer
 
-crm.contract.finance.view = false
-crm.service.finance.view  = false
-hr.view                   = false
+crm.contract.finance.view          = false
+crm.service.finance.customer.view  = false
+crm.service.finance.provider.view  = false
+hr.view                            = false
 ```
 
-`crm.contract.view` daje uvid u ugovor bez finansijskih polja. Finansijska polja zahtevaju zasebnu `crm.contract.finance.view` odnosno `crm.service.finance.view` dozvolu.
+`crm.contract.view` daje uvid u ugovor bez finansijskih polja. Finansijska polja zahtevaju zasebnu dozvolu.
 
 Pravo da korisnik vidi klijenta ne znači automatski i pravo da vidi finansijske podatke.
+
+## Podela finansijskih dozvola
+
+Zaključano, `DEC-13`:
+
+```text
+crm.service.finance.customer.view     Customer MRC / OTC
+crm.service.finance.provider.view     Provider MRC / OTC
+```
+
+Marža nema sopstvenu dozvolu — prikazuje se samo kada korisnik ima **obe** strane
+izračuna (`03-ROLES-AND-PERMISSIONS.md` §15).
+
+## Scope
+
+Permission se uvek kombinuje sa scope-om:
+
+```text
+SELF
+TEAM
+DEPARTMENT
+OWNED_COMPANIES
+ALL
+```
+
+`OWNED_COMPANIES` znači `companies.account_manager_user_id = current_user.id`
+(`GAP-06`, `03-ROLES-AND-PERMISSIONS.md` §26).
+
+Scope se primenjuje kao `WHERE` uslov u upitu, nikada kao filtriranje u memoriji
+nakon učitavanja.
+
+## Dokumenti i export
+
+- Dokument nasleđuje permission i scope **parent entiteta**; poznavanje UUID-a nije
+  uslov pristupa (`GAP-08`).
+- Export koristi **isti** read permission, scope i serialization sloj kao API — ne
+  postoji zaseban `*.export` namespace (`GAP-07`).
+
+## Samododela privilegija
+
+Korisnik ne može menjati sopstvene role ni permissions. Izmene Finance/HR privilegija
+se auditiraju i generišu security alert (`DEC-17`).
 
 ---
 
@@ -1248,3 +1291,21 @@ Izvor predloga: `12-TECHNICAL-IMPLEMENTATION-REVIEW.md`.
 | `OQ-26` | Default timezone `Europe/Belgrade` | §33 |
 
 Odluke koje **nisu** zaključane ovim krugom ostaju otvorene u `12-TECHNICAL-IMPLEMENTATION-REVIEW.md` §15.
+
+---
+
+# 53. Zaključane odluke — M1 (Auth + RBAC)
+
+Sledeće odluke su eksplicitno odobrene i **ne menjaju se bez novog odobrenja**.
+
+| ID | Odluka | Zaključano |
+|---|---|---|
+| `DEC-13` | Finansijske dozvole podeljene na `crm.service.finance.customer.*` i `crm.service.finance.provider.*`; marža vidljiva samo uz obe | `03` §15, §27 |
+| `DEC-17` | Korisnik ne može menjati sopstvene role/permissions; SysAdmin ne može sam sebi dodeliti Finance/HR; izmene se auditiraju i alertuju | `03` §4, §28a |
+| `GAP-06` / `OQ-28` | `companies.account_manager_user_id` (nullable FK → `users`) + permission scope `OWNED_COMPANIES`; jedan primarni Account Manager po firmi | `03` §26, `04` §4 |
+| `GAP-07` / `DEC-20` | Nema `*.export` namespace-a; export koristi isti read permission, scope i serialization sloj kao API | `03` §15a |
+| `GAP-08` | Nema globalnog `document.*`; dokument nasleđuje autorizaciju parent entiteta; UUID nije uslov pristupa | `03` §15b, `04` §32 |
+
+Pun break-glass workflow **nije** deo MVP-a (`03` §33).
+
+Preostale otvorene stavke ostaju u `12-TECHNICAL-IMPLEMENTATION-REVIEW.md` §15.

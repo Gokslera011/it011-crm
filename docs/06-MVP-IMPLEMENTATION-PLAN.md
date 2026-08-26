@@ -352,6 +352,9 @@ Pre poslovnih podataka napraviti sigurno zajedničko jezgro.
 - Permissions;
 - Queue membership model;
 - backend authorization guards;
+- permission scope resolver — `SELF | TEAM | DEPARTMENT | OWNED_COMPANIES | ALL`
+  (`GAP-06`, `03-ROLES-AND-PERMISSIONS.md` §26);
+- zaštitu od samododele privilegija (`DEC-17`, `03-ROLES-AND-PERMISSIONS.md` §28a);
 - audit osnovu;
 - basic notification model;
 - application settings.
@@ -380,6 +383,20 @@ application_settings
 ```
 
 `sessions` je posledica `DEC-04` — PostgreSQL je source-of-truth za sessions, a session mora moći odmah da se revoke-uje pri offboarding-u ili deaktivaciji korisnika.
+
+## Napomene uz M1 odluke
+
+`user_roles` i `role_permissions` moraju podržati **scope** uz permission
+(`03-ROLES-AND-PERMISSIONS.md` §26). Scope `OWNED_COMPANIES` se razrešava kroz
+`companies.account_manager_user_id`, pa je Company model preduslov za pun scope
+resolver — u M1 se implementira mehanizam, a `OWNED_COMPANIES` postaje operativan
+kada Company entitet postoji (M2).
+
+Seed permission liste mora koristiti **canonical namespace** iz
+`03-ROLES-AND-PERMISSIONS.md` §14, uključujući podelu finansijskih dozvola na
+customer/provider stranu (`DEC-13`) i document dozvole po parent entitetu (`GAP-08`).
+
+Zaseban `*.export` namespace se **ne seed-uje** (`GAP-07`).
 
 ---
 
@@ -431,7 +448,11 @@ Pre CRM implementacije potvrditi:
 - frontend ne prikazuje modul;
 - direktan API poziv takođe vraća zabranu;
 - System Administrator ne dobija automatski finance prava;
-- NOC i Servis ne dobijaju finansijske podatke kroz API response.
+- NOC i Servis ne dobijaju finansijske podatke kroz API response;
+- **korisnik ne može izmeniti sopstvene role ni permissions** (`DEC-17`);
+- **System Administrator ne može sam sebi dodeliti Finance ni HR prava** (`DEC-17`);
+- izmena Finance/HR privilegija generiše audit zapis i security alert (`DEC-17`);
+- scope filter se primenjuje u upitu, ne u memoriji — uključujući `OWNED_COMPANIES`.
 
 Ovo je kritičan acceptance uslov.
 
@@ -553,24 +574,52 @@ customer_service_providers
 
 # 15. Financial permission test
 
+Finansijske dozvole su podeljene na dve strane (`DEC-13`,
+`03-ROLES-AND-PERMISSIONS.md` §15).
+
 Obavezno testirati:
 
-## Sales / Management / Finance
+## Management / Finance
 
-Vide:
+Imaju obe strane i vide:
 
-- Customer MRC;
-- Customer OTC;
-- Provider MRC;
-- Provider OTC;
-- margin/reporting podatke.
+- Customer MRC / OTC — `crm.service.finance.customer.view`;
+- Provider MRC / OTC — `crm.service.finance.provider.view`;
+- maržu — jer imaju **obe** dozvole.
+
+## Sales — obavezan test delimičnih prava
+
+Default Sales rola ima **samo customer stranu**
+(`03-ROLES-AND-PERMISSIONS.md` §6, §27):
+
+```text
+crm.service.finance.customer.view = true
+crm.service.finance.provider.view = false
+```
+
+Sales mora dobiti:
+
+- Customer MRC / OTC.
+
+Sales **ne sme** dobiti:
+
+- Provider MRC / OTC;
+- maržu.
+
+Ni kroz API, ni kroz export, ni kroz report.
+
+Marža se ne sme moći rekonstruisati iz vraćenih polja — nije dovoljno izostaviti samo
+polje `margin`. Ako response sadrži provider vrednosti "radi izračuna na frontend-u",
+test je pao.
+
+Ovo je najvažniji finance test u MVP-u: Sales je jedina default rola koja ima tačno
+jednu stranu izračuna, pa se tu curenje najlakše potkrade.
 
 ## NOC / Service
 
-Ne vide:
+Nemaju nijednu stranu i ne vide:
 
-- MRC;
-- OTC;
+- Customer MRC / OTC;
 - provider cost;
 - maržu.
 
@@ -1195,6 +1244,20 @@ Početno podržati export za:
 - osnovne report-e.
 
 Export mora poštovati permissions.
+
+Zaključano (`GAP-07` / `DEC-20`, `03-ROLES-AND-PERMISSIONS.md` §15a): **ne uvodi se**
+zaseban `*.export` permission namespace.
+
+Export koristi:
+
+- isti backend read permission kao odgovarajući API poziv;
+- isti scope filter;
+- isti field projection / serialization sloj.
+
+> Korisnik nikada ne sme kroz Excel/CSV export dobiti podatak koji ne sme da vidi u aplikaciji.
+
+Praktična posledica: export se **ne piše kao zaseban upit**. Ako gradi sopstveni SQL
+ili sopstveni mapper, pravilo se ne može garantovati.
 
 NOC korisnik ne sme dobiti finansijske kolone kroz Excel ako ih ne vidi u UI-u.
 

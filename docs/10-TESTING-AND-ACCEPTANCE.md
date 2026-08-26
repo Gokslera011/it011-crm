@@ -113,6 +113,87 @@ Margin
 
 Ovo je obavezan regression test.
 
+## Podela na customer i provider stranu
+
+Finansijske dozvole su podeljene (`DEC-13`, `03-ROLES-AND-PERMISSIONS.md` §15).
+Testirati sve četiri kombinacije:
+
+| `...customer.view` | `...provider.view` | Customer MRC/OTC | Provider MRC/OTC | Marža | Default rola |
+|---|---|---|---|---|---|
+| ne | ne | skriveno | skriveno | skriveno | NOC, Service, System Admin |
+| **da** | ne | vidljivo | **skriveno** | **skriveno** | **Sales** |
+| ne | **da** | **skriveno** | vidljivo | **skriveno** | — |
+| da | da | vidljivo | vidljivo | vidljivo | Management, Finance |
+
+Dva srednja reda su najvažnija — tu se najlakše potkrade curenje.
+
+Drugi red nije hipotetički: to je **default Sales rola**
+(`03-ROLES-AND-PERMISSIONS.md` §6). Sales po default-u vidi Customer MRC/OTC, ali ne
+vidi ni provider cost ni maržu. Taj slučaj mora biti pokriven testom sa stvarnom Sales
+rolom, ne samo sintetičkom kombinacijom dozvola.
+
+## Marža se ne sme rekonstruisati
+
+Kada korisnik ima samo jednu stranu, nije dovoljno izostaviti polje `margin`.
+
+Test mora potvrditi da response **ne sadrži** ni polja iz kojih bi se marža mogla
+izračunati (druga strana MRC/OTC vrednosti), ni u ugnježdenim objektima, ni u
+reportima, ni u export-u.
+
+---
+
+# 6a. Export segregation
+
+**`GAP-07` / `DEC-20`, `03-ROLES-AND-PERMISSIONS.md` §15a.**
+
+Ne postoji zaseban `*.export` permission. Test mora dokazati da export i API vraćaju
+**isti skup polja** za istog korisnika:
+
+```text
+GET  /api/customer-services          → skup polja A
+GET  /api/customer-services/export   → skup kolona B
+
+A i B moraju biti identični po sadržaju
+```
+
+Testirati za svaku rolu iz §5. Ako export ikada vrati polje koje API nije vratio, to je
+BLOCKER (§55).
+
+Isto važi za scope: export ne sme vratiti red koji API nije vratio.
+
+---
+
+# 6b. Scope OWNED_COMPANIES
+
+**`GAP-06` / `OQ-28`, `03-ROLES-AND-PERMISSIONS.md` §26.**
+
+Priprema:
+
+```text
+Company A  → account_manager_user_id = Sales1
+Company B  → account_manager_user_id = Sales2
+Company C  → account_manager_user_id = NULL
+```
+
+Očekivanja za korisnika `Sales1` sa scope-om `OWNED_COMPANIES`:
+
+- vidi Company A;
+- **ne vidi** Company B — ni kroz listu, ni direktnim API pozivom po ID-u;
+- **ne vidi** Company C — firma bez account manager-a nije u `OWNED_COMPANIES` scope-u;
+- isto važi za tikete, ugovore i usluge tih firmi.
+
+Očekivanja za `Management` sa scope-om `ALL`:
+
+- vidi A, B i C.
+
+Dodatno testirati:
+
+- promena `account_manager_user_id` odmah menja vidljivost;
+- deaktiviran korisnik koji je account manager ne ruši upit — firma i dalje postoji,
+  samo je više niko ne vidi kroz `OWNED_COMPANIES`;
+- scope se primenjuje u upitu, ne u memoriji — provera nad većim skupom podataka da
+  paginacija ne otkrije redove van scope-a.
+
 ---
 
 # 7. System Admin segregation
@@ -121,6 +202,27 @@ System Administrator bez finance role:
 
 - može tehnički administrirati sistem;
 - ne dobija automatski poslovno-finansijske podatke.
+
+## Zabrana samododele privilegija
+
+**`DEC-17`, `03-ROLES-AND-PERMISSIONS.md` §28a.**
+
+Obavezni testovi:
+
+- System Administrator pokušava da izmeni **sopstvene** role → odbijeno;
+- System Administrator pokušava da izmeni **sopstvene** permissions → odbijeno;
+- System Administrator pokušava da sam sebi doda Finance pravo → odbijeno;
+- System Administrator pokušava da sam sebi doda HR pravo → odbijeno;
+- odbijanje važi i za direktan API poziv, ne samo za UI;
+- svaki pokušaj proizvodi audit zapis i security event.
+
+Pozitivan kontrolni test:
+
+- **drugi** korisnik sa `admin.roles.manage` uspešno dodeljuje Finance pravo prvom;
+- ta izmena proizvodi audit zapis (§40) i security alert ka Management-u.
+
+Ako bi System Administrator mogao sam sebi da doda Finance pravo, segregacija iz §7 ne
+postoji — to je BLOCKER (§55).
 
 ---
 
@@ -273,6 +375,37 @@ Testirati:
 Testirati direktne API pozive van dozvoljenog scope-a.
 
 Frontend sakrivanje nije dovoljno.
+
+Uključiti i `OWNED_COMPANIES` scope (§6b): Sales korisnik ne sme videti tiket firme
+čiji nije account manager.
+
+---
+
+# 15a. Document i attachment pristup
+
+**`GAP-08`, `03-ROLES-AND-PERMISSIONS.md` §15b.**
+
+Dokument nasleđuje autorizaciju parent entiteta. Testirati:
+
+- korisnik zna validan `documents.id`, ali **nema** permission parent entiteta
+  → odbijeno;
+- korisnik ima permission parent entiteta, ali je parent **van njegovog scope-a**
+  → odbijeno;
+- korisnik ima permission i scope parent entiteta → dozvoljeno;
+- dokument **bez** validnog `document_links` zapisa → ne servira se;
+- isto ponašanje za download, preview i metapodatke — ne samo za download.
+
+Zaključano pravilo koje test dokazuje:
+
+> Poznavanje document UUID-a nikada nije dovoljan uslov za pristup.
+
+Konkretan scenario koji mora pasti:
+
+```text
+NOC korisnik zna UUID ugovora-dokumenta sa MRC vrednostima
+    → GET /api/documents/{uuid}
+    → mora vratiti 403/404, nikada sadržaj
+```
 
 ---
 
@@ -594,6 +727,10 @@ Testirati:
 
 Export mora poštovati iste permissions kao API/UI.
 
+Detaljan test u §6a — export i API moraju vratiti identičan skup polja i identičan skup
+redova za istog korisnika. Ne postoji zaseban `*.export` permission
+(`GAP-07` / `DEC-20`).
+
 ---
 
 # 40. Audit
@@ -822,6 +959,10 @@ IDEA
 
 - login ne radi;
 - permission leak;
+- korisnik sam sebi dodeljuje Finance/HR prava (`DEC-17`);
+- export vraća polje ili red koji API ne vraća (`GAP-07`);
+- dokument dostupan samo na osnovu poznavanja UUID-a (`GAP-08`);
+- marža vidljiva korisniku koji ima samo jednu finansijsku stranu (`DEC-13`);
 - pogrešan recipient;
 - Internal Note ode klijentu;
 - threading duplira tiket;
@@ -837,6 +978,11 @@ Pre ozbiljnog release-a:
 
 - auth;
 - permissions;
+- finance segregation, obe strane i sve četiri kombinacije (§6);
+- export segregation (§6a);
+- `OWNED_COMPANIES` scope (§6b);
+- zabrana samododele privilegija (§7);
+- document/attachment pristup (§15a);
 - Company;
 - Customer Service;
 - Manual Ticket;

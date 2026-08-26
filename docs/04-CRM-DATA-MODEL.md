@@ -155,6 +155,7 @@ postal_code
 website
 general_email
 general_phone
+account_manager_user_id
 status
 notes
 created_at
@@ -170,6 +171,36 @@ ACTIVE
 INACTIVE
 ARCHIVED
 ```
+
+## Account Manager
+
+**Status: ZAKLJUČANO (`GAP-06` / `OQ-28`).**
+
+```text
+account_manager_user_id   nullable FK -> users.id
+```
+
+Predstavlja **primarnog Sales / Account Manager-a** firme.
+
+- polje je **nullable** — firma ne mora imati dodeljenog account manager-a;
+- za MVP postoji **jedan primarni Account Manager po firmi**;
+- **N:N account manager model se ne uvodi sada.**
+
+Ovo polje je osnov za permission scope `OWNED_COMPANIES`
+(`03-ROLES-AND-PERMISSIONS.md` §26):
+
+```text
+OWNED_COMPANIES
+    ↓
+companies.account_manager_user_id = current_user.id
+```
+
+Firma bez upisanog account manager-a nije vidljiva kroz `OWNED_COMPANIES` scope —
+vidljiva je samo kroz `ALL`.
+
+Korisnik se **ne briše** kada napusti IT011 (`03-ROLES-AND-PERMISSIONS.md` §30), pa
+FK ostaje validan i za deaktivirane naloge. Prenos vlasništva nad firmom je poslovna
+akcija, ne posledica deaktivacije naloga.
 
 ## Napomena
 
@@ -759,12 +790,19 @@ Provider troškovi se ne stavljaju direktno samo u Customer Service ako postoji 
 
 Za provider troškove koristi se relacija `customer_service_providers`.
 
-Backend permission:
+Backend permission (`DEC-13`, `03-ROLES-AND-PERMISSIONS.md` §15):
 
 ```text
-crm.service.finance.view
-crm.service.finance.edit
+crm.service.finance.customer.view     customer_mrc, customer_otc
+crm.service.finance.customer.edit
+
+crm.service.finance.provider.view     provider_mrc, provider_otc
+crm.service.finance.provider.edit
 ```
+
+Customer i provider strana su **odvojene dozvole**. Polja iz `customer_services`
+(`customer_mrc`, `customer_otc`) štiti customer strana; polja iz
+`customer_service_providers` (`provider_mrc`, `provider_otc`) štiti provider strana.
 
 ---
 
@@ -847,6 +885,13 @@ OTHER
 # 21. Marža
 
 Marža se prvenstveno izračunava, ne unosi ručno.
+
+Marža **nema sopstvenu dozvolu**. Prikazuje se samo kada korisnik ima **obe** strane
+izračuna — `crm.service.finance.customer.view` i `crm.service.finance.provider.view`
+(`DEC-13`, `03-ROLES-AND-PERMISSIONS.md` §15).
+
+Ako nedostaje bilo koja od dve dozvole, backend ne vraća ni izračunatu maržu ni polja
+iz kojih bi se mogla rekonstruisati.
 
 Primer:
 
@@ -1204,6 +1249,35 @@ Backend mora strogo validirati target entitet.
 
 Ako tokom razvoja želimo maksimalnu DB referencijalnu kontrolu, mogu se koristiti posebne link tabele po entitetu.
 
+## Autorizacija dokumenta
+
+**Status: ZAKLJUČANO (`GAP-08`, `03-ROLES-AND-PERMISSIONS.md` §15b).**
+
+`document_links` nije samo relacija — to je **nosilac autorizacionog konteksta**
+dokumenta.
+
+Dokument nasleđuje permission i scope svog parent entiteta:
+
+```text
+zahtev za dokument
+      ↓
+razreši parent iz document_links (entity_type + entity_id)
+      ↓
+proveri permission tog entiteta   npr. crm.contract.document.view
+      ↓
+proveri scope tog entiteta        SELF / TEAM / DEPARTMENT / OWNED_COMPANIES / ALL
+      ↓
+tek tada isporuči sadržaj
+```
+
+Zaključano pravilo:
+
+> Poznavanje `documents.id` nikada nije dovoljan uslov za pristup.
+
+Dokument bez validnog `document_links` zapisa se **ne servira** — ne postoji parent
+entitet nad kojim bi se autorizacija razrešila. Zbog toga je konzistentnost ove tabele
+security zahtev, ne samo zahtev integriteta podataka.
+
 ---
 
 # 33. Events
@@ -1554,6 +1628,7 @@ Indeksirati:
 companies.legal_name
 companies.short_name
 companies.tax_id
+companies.account_manager_user_id
 
 contacts.email_normalized
 contacts.last_name
@@ -1700,6 +1775,8 @@ ABC Company
 Zaključane relacije:
 
 ```text
+Company N → 0..1 User          (account_manager_user_id)
+
 Company 1 → N Location
 
 Company 1 → N Contact
