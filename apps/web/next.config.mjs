@@ -7,8 +7,15 @@ const appDir = dirname(fileURLToPath(import.meta.url));
 const nextConfig = {
   reactStrictMode: true,
 
-  // Standalone output daje minimalan runtime artefakt za Docker image.
-  output: 'standalone',
+  // Standalone output daje minimalan runtime artefakt za nas Docker /
+  // self-hosted deployment.
+  //
+  // Na Vercel-u se ISKLJUCUJE: kombinacija Next 16.3.x + Vercel build adapter
+  // + `output: 'standalone'` pada sa
+  //   ENOENT: apps/web/.next/next-server.js.nft.json
+  // Vercel ionako ne koristi standalone artefakt - on ima sopstveni build
+  // output format.
+  output: process.env.VERCEL ? undefined : 'standalone',
 
   // Monorepo: standalone tracing polazi od korena workspace-a.
   // Mora biti apsolutna putanja platforme - `new URL(...).pathname` na
