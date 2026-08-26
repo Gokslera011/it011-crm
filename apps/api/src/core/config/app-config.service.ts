@@ -77,6 +77,48 @@ export class AppConfigService {
     };
   }
 
+  // --- sesije (`DEC-04`) ----------------------------------------------------
+
+  get sessionIdleTtlMinutes(): number {
+    return this.env.SESSION_IDLE_TTL_MINUTES;
+  }
+
+  get sessionAbsoluteTtlMinutes(): number {
+    return this.env.SESSION_ABSOLUTE_TTL_MINUTES;
+  }
+
+  /** U produkciji je uvek `true` - forsira se u `parseEnv`. */
+  get cookieSecure(): boolean {
+    return this.env.COOKIE_SECURE;
+  }
+
+  /**
+   * Entra konfiguracija ili `null` kada nije postavljena.
+   *
+   * `null` je moguc samo van produkcije; tada `AuthModule` montira fake
+   * provajder da bi se auth tok mogao testirati bez stvarnih credentials.
+   */
+  get entra(): {
+    tenantId: string;
+    clientId: string;
+    clientSecret: string;
+    redirectUri: string;
+  } | null {
+    const { ENTRA_TENANT_ID, ENTRA_CLIENT_ID, ENTRA_CLIENT_SECRET, ENTRA_REDIRECT_URI } =
+      this.env;
+
+    if (!ENTRA_TENANT_ID || !ENTRA_CLIENT_ID || !ENTRA_CLIENT_SECRET || !ENTRA_REDIRECT_URI) {
+      return null;
+    }
+
+    return {
+      tenantId: ENTRA_TENANT_ID,
+      clientId: ENTRA_CLIENT_ID,
+      clientSecret: ENTRA_CLIENT_SECRET,
+      redirectUri: ENTRA_REDIRECT_URI,
+    };
+  }
+
   /**
    * Feature flags - 09-DEPLOYMENT-AND-ENVIRONMENTS.md par. 11.
    * Sve je iskljuceno u Phase 0; funkcionalnosti iza ovih flag-ova ne postoje.

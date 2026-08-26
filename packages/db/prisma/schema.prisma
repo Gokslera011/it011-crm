@@ -4,23 +4,28 @@
 // ORM je zakljucan: Prisma + PostgreSQL (DEC-01).
 //   02-SYSTEM-ARCHITECTURE.md par. 3, par. 41
 //
-// PHASE 0 / M0 SCOPE
+// TRENUTNI SCOPE: M1 - Authentication + RBAC
+//   06-MVP-IMPLEMENTATION-PLAN.md par. 8
+//
+// Ova schema sadrzi ISKLJUCIVO M1 core entitete. CRM poslovni model
+// (Contact, Location, Contract, Customer Service, Asset, Document, Event) i
+// Ticketing dolaze od M2 nadalje.
+//
+// Izuzetak je `companies`, koji je namerno MINIMALAN - vidi komentar uz model.
+//
+// KONVENCIJE (04-CRM-DATA-MODEL.md par. 2.1, 43, 44)
 // -----------------------------------------------------------------------------
-// Ova schema NAMERNO ne sadrzi nijedan model.
-//
-// 06-MVP-IMPLEMENTATION-PLAN.md par. 7:
-//   "Poslovni moduli, Prisma domenski model i business tabele nisu deo Phase 0."
-//
-// Phase 0 postavlja iskljucivo migration infrastrukturu i generisanje klijenta.
-//
-// Prvi modeli dolaze u M1 (Faza 1 - Authentication i Core), prema
-// 06-MVP-IMPLEMENTATION-PLAN.md par. 8.
+//   - primarni kljuc je UUID; poslovni identifikatori su zasebna polja;
+//   - vremenski trenuci su TIMESTAMPTZ, cisti datumi su DATE;
+//   - default aplikaciona timezone je Europe/Belgrade (OQ-26);
+//   - kljucni entiteti nose created_at / created_by / updated_at / updated_by;
+//   - istorijski podaci se ne brisu - koristi se domain status (par. 2.2, 45).
 //
 // PRISMA 7
 // -----------------------------------------------------------------------------
-// Od Prisma 7 `datasource.url` vise nije dozvoljen u schema fajlu.
-// Connection URL za Migrate se definise u `prisma.config.ts` u korenu repozitorijuma.
-// Runtime klijent se povezuje kroz driver adapter (`@prisma/adapter-pg`).
+// `datasource.url` vise nije dozvoljen u schema fajlu; connection URL za Migrate
+// je u `prisma.config.ts` u korenu repozitorijuma. Runtime klijent koristi
+// driver adapter (`@prisma/adapter-pg`), konstruisan u `packages/db/src`.
 //
 // PRAVILA (06 par. 62, 09 par. 16, 08 par. 71)
 // -----------------------------------------------------------------------------
@@ -36,4 +41,484 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+// =============================================================================
+// ENUM-I
+// =============================================================================
+
+/// 03-ROLES-AND-PERMISSIONS.md par. 30.
+enum UserStatus {
+  ACTIVE
+  DISABLED
+  SUSPENDED
+
+  @@map("user_status")
+}
+
+/// 03-ROLES-AND-PERMISSIONS.md par. 26.
+/// Scope se primenjuje kao WHERE uslov u upitu, nikada u memoriji.
+enum PermissionScope {
+  SELF
+  TEAM
+  DEPARTMENT
+  OWNED_COMPANIES
+  ALL
+
+  @@map("permission_scope")
+}
+
+/// 04-CRM-DATA-MODEL.md par. 4.
+enum CompanyStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+
+  @@map("company_status")
+}
+
+/// Razlog ponistenja sesije - cuva se radi audita (08 par. 12).
+enum SessionRevokeReason {
+  LOGOUT
+  ROTATED
+  EXPIRED
+  IDLE_TIMEOUT
+  USER_DISABLED
+  ADMIN_REVOKE
+
+  @@map("session_revoke_reason")
+}
+
+/// 08-SECURITY-AND-OPERATIONS.md par. 86.
+enum SecurityEventType {
+  AUTH_LOGIN_SUCCESS
+  AUTH_LOGIN_DENIED_INACTIVE_USER
+  AUTH_LOGIN_DENIED_UNKNOWN_USER
+  AUTH_CALLBACK_INVALID
+  AUTH_LOGOUT
+  SESSION_REVOKED
+  SESSION_INVALID
+  PERMISSION_DENIED
+  SELF_PRIVILEGE_ESCALATION_ATTEMPT
+  PRIVILEGE_GRANTED
+  PRIVILEGE_REVOKED
+
+  @@map("security_event_type")
+}
+
+/// 08-SECURITY-AND-OPERATIONS.md par. 53.
+enum SecuritySeverity {
+  INFO
+  WARNING
+  CRITICAL
+
+  @@map("security_severity")
+}
+
+/// Kanali notifikacija - MVP je IN_APP + EMAIL (06 par. 40).
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+
+  @@map("notification_channel")
+}
+
+// =============================================================================
+// IDENTITET I ORGANIZACIJA
+// =============================================================================
+
+/// Sektor. 03-ROLES-AND-PERMISSIONS.md par. 31.
+model Department {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique
+  name      String
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  users User[]
+  teams Team[]
+
+  @@map("departments")
+}
+
+/// Operativna grupa unutar sektora. 03-ROLES-AND-PERMISSIONS.md par. 31.
+model Team {
+  id           String   @id @default(uuid()) @db.Uuid
+  departmentId String   @map("department_id") @db.Uuid
+  code         String
+  name         String
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  department  Department       @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  memberships TeamMembership[]
+
+  @@unique([departmentId, code])
+  @@index([departmentId])
+  @@map("teams")
+}
+
+/// Queue NIJE isto sto i Department. 03-ROLES-AND-PERMISSIONS.md par. 32.
+model Queue {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique
+  name      String
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  memberships QueueMembership[]
+
+  @@map("queues")
+}
+
+/// Lokalni korisnicki profil.
+///
+/// 08-SECURITY-AND-OPERATIONS.md par. 7: validan Entra identitet SAM PO SEBI nije
+/// dovoljan - potreban je i ACTIVE lokalni nalog. Nema auto-provisioninga.
+///
+/// Mapiranje ide preko `entraObjectId` (Entra `oid`), koji je NEPROMENJIV za zivot
+/// naloga u tenantu. UPN se menja (npr. promena prezimena) i zato NIJE kljuc.
+///
+/// Lokalni profil ne cuva Microsoft password (02 par. 6). Nema polja za lozinku
+/// nigde u modelu.
+model User {
+  id            String     @id @default(uuid()) @db.Uuid
+  entraObjectId String     @unique @map("entra_object_id")
+  entraUpn      String?    @map("entra_upn")
+  email         String     @map("email")
+  emailNormalized String   @map("email_normalized")
+  displayName   String     @map("display_name")
+  status        UserStatus @default(ACTIVE)
+  departmentId  String?    @map("department_id") @db.Uuid
+  lastLoginAt   DateTime?  @map("last_login_at") @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy String?  @map("created_by") @db.Uuid
+  updatedBy String?  @map("updated_by") @db.Uuid
+
+  department        Department?       @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  teamMemberships   TeamMembership[]
+  queueMemberships  QueueMembership[]
+  userRoles         UserRole[]        @relation("UserRoleAssignee")
+  grantedUserRoles  UserRole[]        @relation("UserRoleGrantedBy")
+  sessions          Session[]
+  managedCompanies  Company[]         @relation("CompanyAccountManager")
+  auditLogs         AuditLog[]        @relation("AuditActor")
+  securityEventsAsActor  SecurityEvent[] @relation("SecurityEventActor")
+  securityEventsAsTarget SecurityEvent[] @relation("SecurityEventTarget")
+  notifications     Notification[]
+
+  @@index([emailNormalized])
+  @@index([departmentId])
+  @@index([status])
+  @@map("users")
+}
+
+model TeamMembership {
+  id        String   @id @default(uuid()) @db.Uuid
+  teamId    String   @map("team_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  isLead    Boolean  @default(false) @map("is_lead")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+  @@index([userId])
+  @@map("team_memberships")
+}
+
+model QueueMembership {
+  id        String   @id @default(uuid()) @db.Uuid
+  queueId   String   @map("queue_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  queue Queue @relation(fields: [queueId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([queueId, userId])
+  @@index([userId])
+  @@map("queue_memberships")
+}
+
+// =============================================================================
+// RBAC
+// =============================================================================
+
+/// 03-ROLES-AND-PERMISSIONS.md par. 3.
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  name        String
+  description String?
+  /// Sistemske role dolaze iz seed-a i ne brisu se kroz administraciju.
+  isSystem    Boolean  @default(false) @map("is_system")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  rolePermissions RolePermission[]
+  userRoles       UserRole[]
+
+  @@map("roles")
+}
+
+/// Canonical permission. 03-ROLES-AND-PERMISSIONS.md par. 14 (`DEC-15`).
+///
+/// `code` je jedini izvor istine za identitet dozvole. Klasifikacija
+/// Finance/HR (`DEC-17`) se izvodi iz koda u `@it011/contracts`, pa se ne
+/// duplira kao kolona koja bi mogla da se raziđe sa stvarnim namespace-om.
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+/// Dozvola unutar role, sa pripadajucim scope-om.
+///
+/// 06-MVP-IMPLEMENTATION-PLAN.md par. 8: `role_permissions` mora podrzati scope.
+model RolePermission {
+  id           String          @id @default(uuid()) @db.Uuid
+  roleId       String          @map("role_id") @db.Uuid
+  permissionId String          @map("permission_id") @db.Uuid
+  scope        PermissionScope
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+/// Dodela role korisniku.
+///
+/// 06-MVP-IMPLEMENTATION-PLAN.md par. 8: i `user_roles` mora podrzati scope.
+/// `scopeOverride` je NULLABLE - kada je postavljen, zamenjuje scope iz
+/// `role_permissions` za sve dozvole te dodele. Kada je NULL, vazi scope role.
+///
+/// `grantedBy` je obavezan trag za `DEC-17` - dodela Finance/HR privilegije mora
+/// imati poznatog aktera.
+model UserRole {
+  id            String           @id @default(uuid()) @db.Uuid
+  userId        String           @map("user_id") @db.Uuid
+  roleId        String           @map("role_id") @db.Uuid
+  scopeOverride PermissionScope? @map("scope_override")
+  grantedBy     String?          @map("granted_by") @db.Uuid
+  grantedAt     DateTime         @default(now()) @map("granted_at") @db.Timestamptz(6)
+
+  user      User @relation("UserRoleAssignee", fields: [userId], references: [id], onDelete: Cascade)
+  role      Role @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  grantedByUser User? @relation("UserRoleGrantedBy", fields: [grantedBy], references: [id], onDelete: SetNull)
+
+  @@unique([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+// =============================================================================
+// SESIJE
+// =============================================================================
+
+/// Server-side opaque sesija. `DEC-04`, 08-SECURITY-AND-OPERATIONS.md par. 12.
+///
+/// PostgreSQL je source-of-truth. Redis moze biti cache, nikada izvor istine.
+///
+/// U bazi se cuva SAMO SHA-256 hash tokena. Sirovi token postoji iskljucivo u
+/// HttpOnly cookie-ju korisnika - kompromis baze ne daje upotrebljive sesije.
+///
+/// Dva nezavisna isteka (par. 12):
+///   expiresAt     - apsolutni, ne produzava se;
+///   idleExpiresAt - sliding, pomera se pri svakom validiranom zahtevu.
+model Session {
+  id           String               @id @default(uuid()) @db.Uuid
+  tokenHash    String               @unique @map("token_hash")
+  userId       String               @map("user_id") @db.Uuid
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastSeenAt   DateTime             @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  expiresAt    DateTime             @map("expires_at") @db.Timestamptz(6)
+  idleExpiresAt DateTime            @map("idle_expires_at") @db.Timestamptz(6)
+  revokedAt    DateTime?            @map("revoked_at") @db.Timestamptz(6)
+  revokeReason SessionRevokeReason? @map("revoke_reason")
+  ipAddress    String?              @map("ip_address")
+  userAgent    String?              @map("user_agent")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+/// Kratkotrajno stanje OIDC transakcije (Authorization Code + PKCE).
+///
+/// Cuva `state`, `nonce` i PKCE `code_verifier` izmedju `/auth/login` i
+/// `/auth/callback`. Zapis je JEDNOKRATAN - `consumedAt` sprecava replay.
+///
+/// `codeVerifier` se ne moze hesirati jer se salje token endpoint-u. Zato je
+/// kratkotrajan, server-side i brise se nakon upotrebe.
+model AuthState {
+  id           String    @id @default(uuid()) @db.Uuid
+  state        String    @unique
+  nonce        String
+  codeVerifier String    @map("code_verifier")
+  redirectPath String    @default("/") @map("redirect_path")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt   DateTime? @map("consumed_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("auth_states")
+}
+
+// =============================================================================
+// AUDIT, SECURITY, NOTIFIKACIJE, PODESAVANJA
+// =============================================================================
+
+/// Poslovna/security istorija promena.
+///
+/// 08-SECURITY-AND-OPERATIONS.md par. 41-43.
+/// Audit zapis se NE menja niti brise kroz standardnu administraciju - aplikacija
+/// ne izlaze nijedan update/delete put ka ovoj tabeli.
+///
+/// NAPOMENA ZA OPS: dodatno ojacanje na nivou baze (REVOKE UPDATE, DELETE za
+/// runtime rolu) je deployment zadatak, ne aplikativni - 08 par. 35.
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  occurredAt  DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  entityType  String   @map("entity_type")
+  entityId    String?  @map("entity_id")
+  action      String
+  oldValue    Json?    @map("old_value")
+  newValue    Json?    @map("new_value")
+  requestId   String?  @map("request_id")
+  sourceIp    String?  @map("source_ip")
+
+  actor User? @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([occurredAt])
+  @@index([actorUserId])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+/// Security dogadjaj. 08-SECURITY-AND-OPERATIONS.md par. 86.
+///
+/// Audit je ZAPIS promene; security event je OBAVESTENJE koje moze generisati
+/// alert. `DEC-17` trazi oboje za izmene Finance/HR privilegija.
+model SecurityEvent {
+  id           String            @id @default(uuid()) @db.Uuid
+  occurredAt   DateTime          @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  type         SecurityEventType
+  severity     SecuritySeverity
+  actorUserId  String?           @map("actor_user_id") @db.Uuid
+  targetUserId String?           @map("target_user_id") @db.Uuid
+  message      String
+  metadata     Json?
+  requestId    String?           @map("request_id")
+  sourceIp     String?           @map("source_ip")
+
+  actor  User? @relation("SecurityEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  target User? @relation("SecurityEventTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  @@index([occurredAt])
+  @@index([type])
+  @@index([severity])
+  @@map("security_events")
+}
+
+/// Osnovni notification model. 06-MVP-IMPLEMENTATION-PLAN.md par. 8, par. 40.
+///
+/// U M1 se koristi samo za `DEC-17` alert ka Management-u. Puni notification
+/// engine (SLA, ticket, contract expiry) dolazi u M11/M12.
+model Notification {
+  id                String              @id @default(uuid()) @db.Uuid
+  userId            String              @map("user_id") @db.Uuid
+  channel           NotificationChannel @default(IN_APP)
+  type              String
+  severity          SecuritySeverity    @default(INFO)
+  title             String
+  body              String
+  relatedEntityType String?             @map("related_entity_type")
+  relatedEntityId   String?             @map("related_entity_id")
+  isRead            Boolean             @default(false) @map("is_read")
+  readAt            DateTime?           @map("read_at") @db.Timestamptz(6)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+/// Aplikaciona podesavanja. 06-MVP-IMPLEMENTATION-PLAN.md par. 8.
+///
+/// Non-secret konfiguracija kojom se upravlja kroz aplikaciju. Tajne NIKADA ne
+/// idu ovde - 08 par. 25, par. 104.
+model ApplicationSetting {
+  key         String   @id
+  value       Json
+  description String?
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy   String?  @map("updated_by") @db.Uuid
+
+  @@map("application_settings")
+}
+
+// =============================================================================
+// COMPANY - MINIMALAN MODEL ZA M1
+// =============================================================================
+
+/// PAZNJA: ovo NIJE pun CRM Company model.
+///
+/// M1 uvodi samo ona polja koja su neophodna da `OWNED_COMPANIES` scope
+/// (`GAP-06` / `OQ-28`) uopste moze da postoji i da se testira:
+///
+///   06-MVP-IMPLEMENTATION-PLAN.md par. 8:
+///     "Scope OWNED_COMPANIES se razresava kroz companies.account_manager_user_id,
+///      pa je Company model preduslov za pun scope resolver."
+///
+///   10-TESTING-AND-ACCEPTANCE.md par. 6b zahteva tri firme sa razlicitim
+///   account manager-ima kao obavezan regression test.
+///
+/// Pun model (tax_id, adresa, domeni, role, kontakti, lokacije, ...) definisan je
+/// u 04-CRM-DATA-MODEL.md par. 4 i implementira se u M2 kroz aditivnu migraciju.
+///
+/// `accountManagerUserId` je nullable FK ka `users` - firma bez account manager-a
+/// NIJE vidljiva kroz `OWNED_COMPANIES` scope, samo kroz `ALL`.
+///
+/// Brisanje korisnika se ne dozvoljava poslovno (03 par. 30), ali ako se nalog
+/// ipak ukloni, firma ostaje - zato `onDelete: SetNull`.
+model Company {
+  id                   String        @id @default(uuid()) @db.Uuid
+  legalName            String        @map("legal_name")
+  shortName            String?       @map("short_name")
+  status               CompanyStatus @default(ACTIVE)
+  accountManagerUserId String?       @map("account_manager_user_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy String?  @map("created_by") @db.Uuid
+  updatedBy String?  @map("updated_by") @db.Uuid
+
+  accountManager User? @relation("CompanyAccountManager", fields: [accountManagerUserId], references: [id], onDelete: SetNull)
+
+  @@index([accountManagerUserId])
+  @@index([legalName])
+  @@index([status])
+  @@map("companies")
 }

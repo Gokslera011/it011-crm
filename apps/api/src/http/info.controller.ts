@@ -2,6 +2,7 @@ import { Controller, Get, Inject } from '@nestjs/common';
 import { DEFAULT_TIMEZONE, type ServiceInfoResponse } from '@it011/contracts';
 import { AppConfigService } from '../core/config/app-config.service';
 import { SERVICE_ROLE, type ServiceRole } from '../core/tokens';
+import { Public } from '../modules/rbac/decorators';
 
 /**
  * Osnovne informacije o servisu.
@@ -17,6 +18,7 @@ export class InfoController {
   ) {}
 
   @Get()
+  @Public()
   info(): ServiceInfoResponse {
     return {
       name: this.config.appName,

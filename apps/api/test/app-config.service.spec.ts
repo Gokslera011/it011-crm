@@ -10,6 +10,13 @@ const BASE_ENV = {
   OBJECT_STORAGE_SECRET: 'secret-key',
 } satisfies NodeJS.ProcessEnv;
 
+const PRODUCTION_ENTRA = {
+  ENTRA_TENANT_ID: 'tenant-id',
+  ENTRA_CLIENT_ID: 'client-id',
+  ENTRA_CLIENT_SECRET: 'client-secret',
+  ENTRA_REDIRECT_URI: 'https://portal.it011.com/api/auth/callback',
+} satisfies NodeJS.ProcessEnv;
+
 function makeConfig(overrides: NodeJS.ProcessEnv = {}): AppConfigService {
   return new AppConfigService(parseEnv({ ...BASE_ENV, ...overrides }));
 }
@@ -22,9 +29,42 @@ describe('AppConfigService', () => {
   });
 
   it('prepoznaje production okruzenje', () => {
-    const config = makeConfig({ APP_ENV: 'production' });
+    const config = makeConfig({ APP_ENV: 'production', ...PRODUCTION_ENTRA });
     expect(config.isProduction).toBe(true);
     expect(config.isDevelopment).toBe(false);
+  });
+
+  it('produkcija bez Entra konfiguracije se ODBIJA pri startu', () => {
+    // 08-SECURITY-AND-OPERATIONS.md par. 5: produkcija mora imati pravi
+    // identity provajder. Fake OIDC provajder tamo nikada ne sme zavrsiti.
+    expect(() => makeConfig({ APP_ENV: 'production' })).toThrow(/Entra/);
+  });
+
+  it('produkcija forsira Secure cookie bez obzira na konfiguraciju', () => {
+    // 08 par. 12, par. 13: production session nikada ne ide preko HTTP.
+    const config = makeConfig({
+      APP_ENV: 'production',
+      ...PRODUCTION_ENTRA,
+      COOKIE_SECURE: 'false',
+    });
+    expect(config.cookieSecure).toBe(true);
+  });
+
+  it('izlaze Entra konfiguraciju kada je kompletna', () => {
+    const config = makeConfig({ ...PRODUCTION_ENTRA });
+    expect(config.entra?.tenantId).toBe('tenant-id');
+  });
+
+  it('vraca null kada Entra konfiguracija nije postavljena', () => {
+    expect(makeConfig().entra).toBeNull();
+  });
+
+  it('izlaze session TTL vrednosti', () => {
+    const config = makeConfig();
+    expect(config.sessionIdleTtlMinutes).toBeGreaterThan(0);
+    expect(config.sessionAbsoluteTtlMinutes).toBeGreaterThanOrEqual(
+      config.sessionIdleTtlMinutes,
+    );
   });
 
   it('izlaze storage konfiguraciju', () => {

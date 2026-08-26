@@ -2,6 +2,7 @@ import { Controller, Get, Header, Res } from '@nestjs/common';
 import { METRICS_PATH } from '@it011/contracts';
 import type { Response } from 'express';
 import { MetricsService } from '../core/metrics/metrics.service';
+import { Public } from '../modules/rbac/decorators';
 
 /**
  * Prometheus scrape endpoint.
@@ -15,6 +16,7 @@ export class MetricsController {
   constructor(private readonly metrics: MetricsService) {}
 
   @Get()
+  @Public()
   @Header('Cache-Control', 'no-store')
   async scrape(@Res({ passthrough: true }) response: Response): Promise<string> {
     response.setHeader('Content-Type', this.metrics.contentType);

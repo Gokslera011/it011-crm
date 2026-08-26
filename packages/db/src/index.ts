@@ -11,11 +11,30 @@ import { PrismaClient } from '@prisma/client';
  * Od Prisma 7 klijent se ne konfigurise connection string-om nego driver
  * adapterom. Zbog toga konstrukcija klijenta zivi ovde, a ne u aplikaciji -
  * `apps/api` ne zavisi direktno ni od `@prisma/client` ni od `pg`.
- *
- * U Phase 0 schema nema modela; klijent se koristi samo za connectivity
- * provere (health/ready) preko $queryRaw.
  */
 export { Prisma, PrismaClient } from '@prisma/client';
+
+export type {
+  ApplicationSetting,
+  AuditLog,
+  AuthState,
+  Company,
+  Department,
+  Notification,
+  Permission,
+  Queue,
+  QueueMembership,
+  Role,
+  RolePermission,
+  SecurityEvent,
+  Session,
+  Team,
+  TeamMembership,
+  User,
+  UserRole,
+} from '@prisma/client';
+
+export { ROLE_DEFINITIONS, ROLE_PERMISSION_MATRIX } from './role-permission-matrix';
 
 export interface CreatePrismaClientOptions {
   /** PostgreSQL connection string. */

@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
 import { CoreModule } from '../core/core.module';
+import { AuditModule } from '../modules/audit/audit.module';
+import { RbacModule } from '../modules/rbac/rbac.module';
+import { AuthModule } from '../modules/auth/auth.module';
 import { HealthController } from '../http/health.controller';
 import { InfoController } from '../http/info.controller';
 import { MetricsController } from '../http/metrics.controller';
@@ -25,7 +28,7 @@ import { HeartbeatService } from './heartbeat.service';
  * Docker healthcheck i Prometheus scrape moraju koristiti worker putanje.
  */
 @Module({
-  imports: [CoreModule.forRole('worker')],
+  imports: [CoreModule.forRole('worker'), AuditModule, RbacModule, AuthModule],
   controllers: [InfoController, HealthController, MetricsController],
   providers: [HeartbeatService],
 })

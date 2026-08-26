@@ -2,6 +2,7 @@ import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
 import type { LivenessResponse, ReadinessResponse } from '@it011/contracts';
 import type { Response } from 'express';
 import { HealthService } from '../core/health/health.service';
+import { Public } from '../modules/rbac/decorators';
 
 /**
  * Health endpoints - 08-SECURITY-AND-OPERATIONS.md par. 48.
@@ -15,11 +16,13 @@ export class HealthController {
   constructor(private readonly health: HealthService) {}
 
   @Get('live')
+  @Public()
   live(): LivenessResponse {
     return this.health.liveness();
   }
 
   @Get('ready')
+  @Public()
   async ready(@Res({ passthrough: true }) response: Response): Promise<ReadinessResponse> {
     const result = await this.health.readiness();
 

@@ -52,8 +52,22 @@ function makeHost(requestId: string): { host: ArgumentsHost; captured: CapturedR
   return { host, captured };
 }
 
+/**
+ * Produkcija zahteva kompletnu Entra konfiguraciju (08 par. 5), pa je test
+ * mora obezbediti kada proverava production ponasanje filtera.
+ */
+const PRODUCTION_ENTRA = {
+  ENTRA_TENANT_ID: 'tenant-id',
+  ENTRA_CLIENT_ID: 'client-id',
+  ENTRA_CLIENT_SECRET: 'client-secret',
+  ENTRA_REDIRECT_URI: 'https://portal.it011.com/api/auth/callback',
+} satisfies NodeJS.ProcessEnv;
+
 function makeFilter(appEnv: string): AllExceptionsFilter {
-  return new AllExceptionsFilter(new AppConfigService(parseEnv({ ...BASE_ENV, APP_ENV: appEnv })));
+  const extra = appEnv === 'production' ? PRODUCTION_ENTRA : {};
+  return new AllExceptionsFilter(
+    new AppConfigService(parseEnv({ ...BASE_ENV, ...extra, APP_ENV: appEnv })),
+  );
 }
 
 describe('AllExceptionsFilter', () => {

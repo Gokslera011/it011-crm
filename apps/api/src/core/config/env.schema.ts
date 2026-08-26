@@ -51,6 +51,27 @@ export const envSchema = z.object({
   OBJECT_STORAGE_ACCESS_KEY: z.string().min(1),
   OBJECT_STORAGE_SECRET: z.string().min(1),
 
+  // --- sesije (`DEC-04`, 08 par. 12) ----------------------------------------
+  /** Sliding istek - pomera se pri svakom validiranom zahtevu. */
+  SESSION_IDLE_TTL_MINUTES: z.coerce.number().int().min(1).default(480),
+  /** Apsolutni istek - ne produzava se. */
+  SESSION_ABSOLUTE_TTL_MINUTES: z.coerce.number().int().min(1).default(1440),
+  /**
+   * `Secure` atribut session cookie-ja.
+   *
+   * Produkcija je HTTPS-only (08 par. 13), pa se u produkciji ova vrednost
+   * forsira na `true` bez obzira na konfiguraciju - vidi `parseEnv`.
+   */
+  COOKIE_SECURE: booleanFromString.default('false'),
+
+  // --- Microsoft Entra ID (08 par. 5, 06 par. 9) ----------------------------
+  // Opciono u development/test okruzenju. U produkciji je OBAVEZNO - bez toga
+  // se aplikacija ne podize (vidi `parseEnv`).
+  ENTRA_TENANT_ID: z.string().min(1).optional(),
+  ENTRA_CLIENT_ID: z.string().min(1).optional(),
+  ENTRA_CLIENT_SECRET: z.string().min(1).optional(),
+  ENTRA_REDIRECT_URI: z.string().url().optional(),
+
   // --- feature flags (09 par. 11) -------------------------------------------
   // Sve rizicne integracije su iskljucene u Phase 0.
   EMAIL_INGESTION_ENABLED: booleanFromString.default('false'),
@@ -83,5 +104,30 @@ export function parseEnv(source: NodeJS.ProcessEnv): Env {
     );
   }
 
-  return result.data;
+  const env = result.data;
+
+  // Produkcija ne sme raditi bez pravog identity provajdera (08 par. 5).
+  if (env.APP_ENV === 'production') {
+    const missing = (
+      [
+        ['ENTRA_TENANT_ID', env.ENTRA_TENANT_ID],
+        ['ENTRA_CLIENT_ID', env.ENTRA_CLIENT_ID],
+        ['ENTRA_CLIENT_SECRET', env.ENTRA_CLIENT_SECRET],
+        ['ENTRA_REDIRECT_URI', env.ENTRA_REDIRECT_URI],
+      ] as const
+    )
+      .filter(([, value]) => !value)
+      .map(([key]) => key);
+
+    if (missing.length > 0) {
+      throw new Error(
+        'Produkcija zahteva kompletnu Entra konfiguraciju. Nedostaje: ' + missing.join(', '),
+      );
+    }
+
+    // Production session nikada ne sme ici preko HTTP (08 par. 12, par. 13).
+    return { ...env, COOKIE_SECURE: true };
+  }
+
+  return env;
 }

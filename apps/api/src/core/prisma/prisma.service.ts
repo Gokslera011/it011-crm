@@ -43,4 +43,16 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   async ping(): Promise<void> {
     await this.client.$queryRaw`SELECT 1`;
   }
+
+  /**
+   * Transakcija.
+   *
+   * 08-SECURITY-AND-OPERATIONS.md par. 83: operacije koje moraju biti atomske ne
+   * smeju ostati u polovicnom stanju.
+   */
+  async transaction<T>(
+    fn: (tx: Parameters<Parameters<PrismaClient['$transaction']>[0]>[0]) => Promise<T>,
+  ): Promise<T> {
+    return this.client.$transaction(fn);
+  }
 }
