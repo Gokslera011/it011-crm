@@ -1,0 +1,44 @@
+:root {
+  /* Phase 0 minimalni tokeni. Puna paleta i design system dolaze u M2
+     (07-UI-UX-SPECIFICATION.md par. 70, par. 71). */
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+
+  --radius-md: 6px;
+
+  --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Mono', ui-monospace, monospace;
+
+  --surface: #ffffff;
+  --surface-muted: #f6f7f9;
+  --border: #dfe3e8;
+  --text: #1b1f24;
+  --text-muted: #5b6572;
+  --success: #1a7f45;
+  --danger: #b3261e;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--surface-muted);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+code,
+pre {
+  font-family: var(--font-mono);
+}

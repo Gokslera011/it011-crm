@@ -1,0 +1,38 @@
+# =============================================================================
+# Alertmanager - IT011 development konfiguracija
+# =============================================================================
+# Zakljucano: DEC-09
+# 08-SECURITY-AND-OPERATIONS.md par. 52, 53.
+#
+# PHASE 0: alerti se ne salju nikuda - koristi se null receiver.
+# Stvarni kanal (email / Teams) konfigurise se kada se definise produkciona
+# operativa; SMTP kredencijali su secret i ne idu u Git.
+# =============================================================================
+
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: 'null'
+  group_by: ['alertname', 'severity']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+  routes:
+    - matchers:
+        - severity = "critical"
+      receiver: 'null'
+      group_wait: 10s
+      repeat_interval: 1h
+
+receivers:
+  - name: 'null'
+
+inhibit_rules:
+  # Kada je ceo servis dole, ne slati i pojedinacne alerte o zavisnostima.
+  - source_matchers:
+      - alertname = "ServiceDown"
+    target_matchers:
+      - alertname = "DependencyDown"
+    equal: ['service']

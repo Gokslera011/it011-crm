@@ -1,0 +1,15 @@
+:root {
+  /* Phase 0 minimalni tokeni. Puna paleta dolazi u M2. */
+  --it011-space-xs: 4px;
+  --it011-space-sm: 8px;
+  --it011-space-md: 16px;
+  --it011-space-lg: 24px;
+  --it011-space-xl: 32px;
+
+  --it011-radius-sm: 4px;
+  --it011-radius-md: 6px;
+  --it011-radius-lg: 10px;
+
+  --it011-font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --it011-font-mono: 'JetBrains Mono', 'Cascadia Mono', ui-monospace, monospace;
+}

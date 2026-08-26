@@ -1,0 +1,87 @@
+# =============================================================================
+# IT011 CRM / Intranet Platforma - Caddy reverse proxy
+# =============================================================================
+# Zakljucano:
+#   DEC-10  reverse proxy je Caddy
+#   DEC-03  same-origin topologija
+#             portal.it011.com/*      -> Next.js web
+#             portal.it011.com/api/*  -> NestJS API
+#           Ne postoji zaseban api.it011.com origin.
+#
+# Reference:
+#   08-SECURITY-AND-OPERATIONS.md  par. 14, 79, 80
+#   09-DEPLOYMENT-AND-ENVIRONMENTS.md par. 6, 8
+#
+# NAPOMENA O PRODUKCIJI (OQ-21)
+# -----------------------------------------------------------------------------
+# Production portal NIJE javno dostupan sa Interneta - dostupan je iz IT011
+# interne mreze i preko VPN-a. Sertifikat mora biti obnovljiv bez izlaganja
+# sistema Internetu (npr. ACME DNS-01 ili interni CA).
+# Produkciona TLS konfiguracija se zakljucava pre production deployment-a i
+# NIJE deo Phase 0.
+# =============================================================================
+
+{
+	admin off
+	auto_https off
+
+	log {
+		output stdout
+		format json
+	}
+}
+
+:80 {
+	# ---------------------------------------------------------------------------
+	# Security headers - 08-SECURITY-AND-OPERATIONS.md par. 14
+	# Tacne CSP vrednosti se finalizuju u M13 (hardening), prema stvarnoj
+	# frontend arhitekturi.
+	# ---------------------------------------------------------------------------
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "geolocation=(), microphone=(), camera=()"
+		-Server
+	}
+
+	# ---------------------------------------------------------------------------
+	# Ogranicenje velicine zahteva - 08-SECURITY-AND-OPERATIONS.md par. 80
+	# ---------------------------------------------------------------------------
+	request_body {
+		max_size 25MB
+	}
+
+	# ---------------------------------------------------------------------------
+	# /api/*  ->  NestJS API   (DEC-03)
+	#
+	# Namerno se NE rutira /metrics: Prometheus scrape ostaje unutar interne
+	# Docker mreze (08-SECURITY-AND-OPERATIONS.md par. 3).
+	# ---------------------------------------------------------------------------
+	handle /api/* {
+		reverse_proxy api:3001 {
+			header_up X-Real-IP {remote_host}
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 30s
+			}
+		}
+	}
+
+	# ---------------------------------------------------------------------------
+	# /*  ->  Next.js web
+	# ---------------------------------------------------------------------------
+	handle {
+		reverse_proxy web:3000 {
+			header_up X-Real-IP {remote_host}
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 30s
+			}
+		}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

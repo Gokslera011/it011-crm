@@ -1,0 +1,36 @@
+{
+  "name": "it011-crm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "IT011 CRM / Intranet Platform",
+  "packageManager": "pnpm@11.24.0",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:generate": "prisma generate",
+    "db:validate": "prisma validate",
+    "db:migrate:dev": "prisma migrate dev",
+    "db:migrate:deploy": "prisma migrate deploy",
+    "db:studio": "prisma studio",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f",
+    "docker:config": "docker compose config",
+    "db:migrate:status": "prisma migrate status"
+  },
+  "devDependencies": {
+    "dotenv": "^16.6.1",
+    "prettier": "^3.4.2",
+    "prisma": "^7.10.0",
+    "turbo": "^2.3.3",
+    "typescript": "^5.7.2"
+  }
+}

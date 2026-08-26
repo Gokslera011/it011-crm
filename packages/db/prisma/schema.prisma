@@ -1,0 +1,39 @@
+// =============================================================================
+// IT011 CRM / Intranet Platforma - Prisma schema
+// =============================================================================
+// ORM je zakljucan: Prisma + PostgreSQL (DEC-01).
+//   02-SYSTEM-ARCHITECTURE.md par. 3, par. 41
+//
+// PHASE 0 / M0 SCOPE
+// -----------------------------------------------------------------------------
+// Ova schema NAMERNO ne sadrzi nijedan model.
+//
+// 06-MVP-IMPLEMENTATION-PLAN.md par. 7:
+//   "Poslovni moduli, Prisma domenski model i business tabele nisu deo Phase 0."
+//
+// Phase 0 postavlja iskljucivo migration infrastrukturu i generisanje klijenta.
+//
+// Prvi modeli dolaze u M1 (Faza 1 - Authentication i Core), prema
+// 06-MVP-IMPLEMENTATION-PLAN.md par. 8.
+//
+// PRISMA 7
+// -----------------------------------------------------------------------------
+// Od Prisma 7 `datasource.url` vise nije dozvoljen u schema fajlu.
+// Connection URL za Migrate se definise u `prisma.config.ts` u korenu repozitorijuma.
+// Runtime klijent se povezuje kroz driver adapter (`@prisma/adapter-pg`).
+//
+// PRAVILA (06 par. 62, 09 par. 16, 08 par. 71)
+// -----------------------------------------------------------------------------
+//   - sve schema promene idu kroz versioned Prisma migracije;
+//   - "prisma db push" je zabranjen u svim okruzenjima;
+//   - migracija je odvojen, kontrolisan deployment korak;
+//   - migracija se NE izvrsava iz api ili worker runtime procesa.
+// =============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}

@@ -1,0 +1,50 @@
+# =============================================================================
+# Prometheus alert pravila - IT011
+# =============================================================================
+# 08-SECURITY-AND-OPERATIONS.md par. 52, 53.
+#
+# PHASE 0: samo pravila za koja postoje stvarne metrike.
+# Alerti za Graph ingestion, SLA worker i backup dodaju se u fazama koje te
+# funkcionalnosti uvode (M9, M7, pre prvog go-live-a).
+# =============================================================================
+
+groups:
+  - name: it011-platform
+    rules:
+      - alert: ServiceDown
+        expr: up{job=~"it011-.*"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Servis {{ $labels.job }} nije dostupan'
+          description: 'Prometheus ne moze da scrape-uje {{ $labels.instance }} vise od 2 minuta.'
+
+      - alert: DependencyDown
+        expr: it011_dependency_up == 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Zavisnost {{ $labels.dependency }} je nedostupna'
+          description: 'Servis {{ $labels.service }} prijavljuje da {{ $labels.dependency }} ne radi.'
+
+      - alert: WorkerHeartbeatStale
+        expr: time() - it011_worker_heartbeat_timestamp_seconds > 120
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Worker heartbeat je zastareo'
+          description: 'Worker nije poslao heartbeat duze od 2 minuta - proces je verovatno stao.'
+
+      - alert: HighServerErrorRate
+        expr: |
+          sum(rate(it011_http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(it011_http_requests_total[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Povecana stopa 5xx gresaka'
+          description: 'Vise od 5% zahteva vraca 5xx u poslednjih 5 minuta.'

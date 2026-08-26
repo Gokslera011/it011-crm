@@ -1,0 +1,64 @@
+# =============================================================================
+# IT011 API + Worker
+# =============================================================================
+# DEC-02: JEDAN image za oba runtime servisa.
+#   api     -> node dist/main.http.js
+#   worker  -> node dist/main.worker.js
+# Komanda se bira u docker-compose.yml; image je identican.
+#
+# 08-SECURITY-AND-OPERATIONS.md par. 66:
+#   minimal base image, ne pokretati kao root, bez secrets u image-u.
+# =============================================================================
+
+ARG NODE_VERSION=24-alpine
+
+# ------------------------------------------------------------------ base
+FROM node:${NODE_VERSION} AS base
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+RUN corepack enable
+WORKDIR /app
+
+# ------------------------------------------------------------ dependencies
+FROM base AS deps
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY apps/api/package.json ./apps/api/
+COPY apps/web/package.json ./apps/web/
+COPY packages/config/package.json ./packages/config/
+COPY packages/contracts/package.json ./packages/contracts/
+COPY packages/db/package.json ./packages/db/
+COPY packages/ui/package.json ./packages/ui/
+RUN pnpm install --frozen-lockfile
+
+# ------------------------------------------------------------------ build
+FROM base AS build
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/apps/api/node_modules ./apps/api/node_modules
+COPY --from=deps /app/packages/contracts/node_modules ./packages/contracts/node_modules
+COPY --from=deps /app/packages/db/node_modules ./packages/db/node_modules
+COPY . .
+RUN pnpm --filter @it011/db run build \
+ && pnpm --filter @it011/contracts run build \
+ && pnpm --filter @it011/api run build \
+ && pnpm prune --prod
+
+# ----------------------------------------------------------------- runtime
+FROM node:${NODE_VERSION} AS runtime
+ENV NODE_ENV=production
+WORKDIR /app
+
+# tini obezbedjuje ispravno prosledjivanje SIGTERM signala
+# (graceful shutdown - 08-SECURITY-AND-OPERATIONS.md par. 107).
+RUN apk add --no-cache tini
+
+COPY --from=build --chown=node:node /app/node_modules ./node_modules
+COPY --from=build --chown=node:node /app/apps/api/node_modules ./apps/api/node_modules
+COPY --from=build --chown=node:node /app/apps/api/dist ./apps/api/dist
+COPY --from=build --chown=node:node /app/apps/api/package.json ./apps/api/package.json
+COPY --from=build --chown=node:node /app/packages ./packages
+
+USER node
+WORKDIR /app/apps/api
+
+ENTRYPOINT ["/sbin/tini", "--"]
+CMD ["node", "dist/main.http.js"]
